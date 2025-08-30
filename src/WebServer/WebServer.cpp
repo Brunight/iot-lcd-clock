@@ -7,7 +7,19 @@
 #include "static_files.h"
 #include <pgmspace.h>
 
-WebServer::WebServer(int port) : server(port) {}
+WebServer::WebServer(int port) : ws("/ws"), server(port) {
+  ws.onEvent([this](AsyncWebSocket *server, AsyncWebSocketClient *client, AwsEventType type, void *arg, uint8_t *data, size_t len) {
+    if (type == WS_EVT_CONNECT) {
+      Serial.printf("WebSocket client #%u connected from %s\n", client->id(), client->remoteIP().toString().c_str());
+    } else if (type == WS_EVT_DISCONNECT) {
+      Serial.printf("WebSocket client #%u disconnected\n", client->id());
+    } else if (type == WS_EVT_DATA) {
+      Serial.printf("WebSocket data received from client #%u\n", client->id());
+    } else if (type == WS_EVT_ERROR) {
+      Serial.printf("WebSocket error from client #%u\n", client->id());
+    }
+  });
+}
 
 const String NO_AUTH_JWT_SECRET = "NO_AUTH";
 const String NO_AUTH_JWT_PAYLOAD = "{\"username\":\"guest\",\"noAuth\":true}";
@@ -35,6 +47,12 @@ void WebServer::begin() {
     Serial.println("An Error has occurred while mounting LittleFS");
     return;
   }
+
+  server.addHandler(&ws);
+
+  // Test WebSocket broadcast on server start
+  Serial.println("Testing WebSocket broadcast...");
+  ws.textAll("{\"type\":\"log\",\"message\":\"WebSocket server started\"}");
 
   server.on("/api/ping", HTTP_GET, [this](AsyncWebServerRequest* request) {
     Serial.println("GET /api/ping");
@@ -105,8 +123,39 @@ void WebServer::begin() {
     this->handleNotFound(request);
   });
 
+  ws.onEvent([this](AsyncWebSocket *server, AsyncWebSocketClient *client, AwsEventType type, void *arg, uint8_t *data, size_t len) {
+    switch (type) {
+      case WS_EVT_CONNECT:
+        Serial.printf("WebSocket client #%u connected from %s\n", client->id(), client->remoteIP().toString().c_str());
+        break;
+      case WS_EVT_DISCONNECT:
+        Serial.printf("WebSocket client #%u disconnected\n", client->id());
+        break;
+      case WS_EVT_DATA:
+        this->handleWebSocketMessage(client, arg, data, len);
+        break;
+      case WS_EVT_PONG:
+      case WS_EVT_ERROR:
+        break;
+    }
+  });
+
   server.begin();
   Serial.println("HTTP server started");
+}
+
+void WebServer::loop() {
+  static unsigned long lastPing = 0;
+  unsigned long now = millis();
+  
+  // Clean up clients
+  ws.cleanupClients();
+  
+  // Send a ping every 30 seconds to keep connections alive
+  if (now - lastPing > 30000) {
+    ws.textAll("{\"type\":\"ping\"}");
+    lastPing = now;
+  }
 }
 
 void WebServer::on(const String &uri, WebRequestMethod method, ArRequestHandlerFunction onRequest) {
@@ -168,7 +217,7 @@ void WebServer::setCookie(AsyncWebServerResponse *response, const String name, c
 
 String WebServer::getCookie(AsyncWebServerRequest* request, const String name) {
   if (request->hasHeader("Cookie")) {
-    AsyncWebHeader* h = request->getHeader("Cookie");
+    const AsyncWebHeader* h = request->getHeader("Cookie");
     String cookie = h->value();
     int keyIndex = cookie.indexOf(name + "=");
     if (keyIndex == -1) {
@@ -323,4 +372,51 @@ User* WebServer::getUser(AsyncWebServerRequest *request) {
   #endif
 
   return new User(payloadDocument["username"].as<String>());
+}
+
+void WebServer::onCommand(const String &command, CommandHandlerFunction handler) {
+  commandHandlers[command] = handler;
+}
+
+void WebServer::handleWebSocketMessage(AsyncWebSocketClient *client, void *arg, uint8_t *data, size_t len) {
+  AwsFrameInfo *info = (AwsFrameInfo*)arg;
+  if (info->final && info->index == 0 && info->len == len && info->opcode == WS_TEXT) {
+    data[len] = 0;
+    String message = String((char*)data);
+    
+    // Try to parse as JSON
+    JsonDocument doc;
+    DeserializationError error = deserializeJson(doc, message);
+    
+    if (!error) {
+      if (doc["command"].is<const char*>()) {
+        String command = doc["command"].as<const char*>();
+        
+        // Handle built-in ping command
+        if (command == "ping") {
+          String response = "{\"type\":\"command\",\"command\":\"ping\",\"response\":\"pong\"}";
+          client->text(response);
+          return;
+        }
+        
+        // Look for registered command handler
+        auto it = commandHandlers.find(command);
+        if (it != commandHandlers.end()) {
+          String response;
+          it->second(response);
+          
+          if (response.length() > 0) {
+            JsonDocument responseDoc;
+            responseDoc["type"] = "command";
+            responseDoc["command"] = command;
+            responseDoc["response"] = response;
+            
+            String jsonResponse;
+            serializeJson(responseDoc, jsonResponse);
+            client->text(jsonResponse);
+          }
+        }
+      }
+    }
+  }
 }

@@ -12,22 +12,30 @@ import { AuthProvider } from './hooks/auth.js'
 
 import './index.css'
 import { ToastProvider } from './hooks/toast.js'
+import { WebSocketProvider } from './hooks/websocket.js'
+import { SerialMonitorProvider } from './hooks/serialMonitor.js'
+import { FloatingSerialButton } from './components/FloatingSerialButton.js'
 
 export function App() {
 	return (
 		<LocationProvider>
 			<ToastProvider>
 				<AuthProvider>
-					<Header />
-					<main class="flex flex-col items-center mb-auto">
-						<Router>
-							<Route path="/login" component={LoginPage} />
-							<Route path="/" component={RemoteControl} />
-							<Route path="/other-page" component={OtherPage} />
-							<Route default component={NotFound} />
-						</Router>
-					</main>
-					<Footer />
+					<WebSocketProvider>
+						<SerialMonitorProvider>
+							<Header />
+							<main class="flex flex-col items-center mb-auto">
+								<Router>
+									<Route path="/login" component={LoginPage} />
+									<Route path="/" component={RemoteControl} />
+									<Route path="/other-page" component={OtherPage} />
+									<Route default component={NotFound} />
+								</Router>
+							</main>
+							<FloatingSerialButton />
+							<Footer />
+						</SerialMonitorProvider>
+					</WebSocketProvider>
 				</AuthProvider>
 			</ToastProvider>
 		</LocationProvider>
