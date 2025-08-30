@@ -1,0 +1,8 @@
+{
+	"editor.formatOnSave": false,
+	"tailwindCSS.experimental.classRegex": [
+		["/\\*tw\\*/ ([^;]*);", "'([^'|^']*)'"],
+		["/\\*tw\\*/ ([^;]*);", "\"([^\"]*)\""],
+		["/\\*tw\\*/ ([^;]*);", "`([^`]*)`"]
+	]
+}
