@@ -88,7 +88,7 @@ void connectToWifi(const char *ssid, const char *password) {
     Serial.print(".");
     i++;
   }
-  
+
   tftManager.clear();
   spr.pushImage(0, 0, size, size, (uint16_t *)icon_wifi);
   setSpriteColor(spr, TFT_GREEN);
@@ -198,4 +198,5 @@ void loop() {
   tftManager.loop();
   clockManager.loop();
   hassManager.loop();
+  webServer.loop();
 }
