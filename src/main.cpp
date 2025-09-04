@@ -49,6 +49,8 @@ void connectToWifi(const char *ssid, const char *password) {
   tftManager._tft.drawString("Conectando a", 160, 0);
   tftManager._tft.drawString(SECRET_SSID, 160, 240 - fontHeight);
 
+  tftManager.unloadFont();
+
   int i = 1;
 
   int size = 128;
@@ -86,8 +88,12 @@ void connectToWifi(const char *ssid, const char *password) {
     Serial.print(".");
     i++;
   }
-
+  
   tftManager.clear();
+  spr.pushImage(0, 0, size, size, (uint16_t *)icon_wifi);
+  setSpriteColor(spr, TFT_GREEN);
+  spr.pushSprite(320 / 2 - size / 2, 240 / 2 - size / 2);
+  spr.deleteSprite();
 
   tftManager.setFontSize(2);
   tftManager._tft.drawString("Conectado!", 160, 0);
@@ -95,18 +101,12 @@ void connectToWifi(const char *ssid, const char *password) {
   tftManager._tft.drawString("SSID: " + String(ssid), 160, 240 - fontHeight * 2);
   tftManager._tft.drawString("IP: " + WiFi.localIP().toString(), 160, 240 - fontHeight);
 
-  spr.pushImage(0, 0, size, size, (uint16_t *)icon_wifi);
-  setSpriteColor(spr, TFT_GREEN);
-  spr.pushSprite(320 / 2 - size / 2, 240 / 2 - size / 2);
-
   Serial.println("");
   Serial.println("WiFi connected");
   Serial.println("IP address: ");
   Serial.print(WiFi.localIP());
 
   // delay(3000);
-
-  spr.deleteSprite();
 
   // saves the ip address to a file
   Serial.println("");
