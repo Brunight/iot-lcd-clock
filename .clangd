@@ -1,0 +1,5 @@
+CompileFlags:
+  Remove: [-mlongcalls, -free, -mtext-section-literals, -fipa-pta, -fno-tree-switch-conversion, -fstrict-volatile-bitfields]
+Diagnostics:
+  Suppress:
+    - "expected_fn_body" # Example: Suppress a specific diagnostic

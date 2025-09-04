@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include "LittleFS.h"
+#include "TFT_eSPI.h"
 #include <assert.h>
 #include <ArduinoJson.h>
 
@@ -10,12 +11,14 @@
 #endif
 
 #include "secrets.h"
-#include "WebServer/WebServer.h"
-#include "DataFilesManger/DataFilesManager.h"
+#include "Globals.h"
 #include "OTAManager/OTAManager.h"
+#include "assets/icons/wifi.h"
+#include "assets/icons/wifi_high.h"
+#include "assets/icons/wifi_low.h"
+#include "assets/icons/wifi_zero.h"
+#include "utils/sprite/setSpriteColor.h"
 
-WebServer webServer;
-DataFilesManager dataFilesManager("/data-files");
 OTAManager otaManager;
 
 #define LED_PIN 2
@@ -38,19 +41,72 @@ void connectToWifi(const char *ssid, const char *password) {
     Serial.println("WARNING: Disabling WiFi sleep mode");
     WiFi.setSleep(false);
   #endif
+  
+  const int fontHeight = tftManager._tft.fontHeight();
+  tftManager._tft.setTextColor(TFT_WHITE, TFT_BLACK);
+  // tftManager._tft.setTextDatum(MC_DATUM);
+  tftManager._tft.setTextDatum(TC_DATUM);
+  tftManager._tft.drawString("Conectando a", 160, 0);
+  tftManager._tft.drawString(SECRET_SSID, 160, 240 - fontHeight);
+
+  int i = 1;
+
+  int size = 128;
+  
+  TFT_eSprite spr = TFT_eSprite(&tftManager._tft);
+  spr.setColorDepth(4);
+  spr.createSprite(size, size);
+  spr.pushImage(0, 0, size, size, (uint16_t *)icon_wifi_zero);
+  setSpriteColor(spr, TFT_DARKCYAN);
+  spr.pushSprite(320 / 2 - size / 2, 240 / 2 - size / 2);
 
   WiFi.begin(ssid, password);
 
   while (WiFi.status() != WL_CONNECTED)
   {
-    delay(1000);
+    delay(300);
+
+    switch(i % 4) {
+      case 0:
+        spr.pushImage(0, 0, size, size, (uint16_t *)icon_wifi_zero);
+        break;
+      case 1:
+        spr.pushImage(0, 0, size, size, (uint16_t *)icon_wifi_low);
+        break;
+      case 2:
+        spr.pushImage(0, 0, size, size, (uint16_t *)icon_wifi_high);
+        break;
+      case 3:
+        spr.pushImage(0, 0, size, size, (uint16_t *)icon_wifi);
+        break;
+    }
+    setSpriteColor(spr, TFT_DARKCYAN);
+    spr.pushSprite(320 / 2 - size / 2, 240 / 2 - size / 2);
+
     Serial.print(".");
+    i++;
   }
+
+  tftManager.clear();
+
+  tftManager.setFontSize(2);
+  tftManager._tft.drawString("Conectado!", 160, 0);
+  tftManager.setFontSize(1);
+  tftManager._tft.drawString("SSID: " + String(ssid), 160, 240 - fontHeight * 2);
+  tftManager._tft.drawString("IP: " + WiFi.localIP().toString(), 160, 240 - fontHeight);
+
+  spr.pushImage(0, 0, size, size, (uint16_t *)icon_wifi);
+  setSpriteColor(spr, TFT_GREEN);
+  spr.pushSprite(320 / 2 - size / 2, 240 / 2 - size / 2);
 
   Serial.println("");
   Serial.println("WiFi connected");
   Serial.println("IP address: ");
   Serial.print(WiFi.localIP());
+
+  // delay(3000);
+
+  spr.deleteSprite();
 
   // saves the ip address to a file
   Serial.println("");
@@ -109,19 +165,37 @@ void setup() {
   while (!Serial) {
     delay(50);
   }
-  
+
   dataFilesManager.begin();
+  
+  tftManager.setup();
+
+  tftManager.setFontSize(1);
+  
   setupLed();
   connectToWifi(SECRET_SSID, SECRET_PASSWORD);
+
+  delay(3000);
+
+  hassManager.setup();
+
+  clockManager.begin();
+  
   otaManager.begin();
 
   webServer.on("/api/led/toggle", HTTP_GET, REQUIRE_AUTH, handleToggleLedState);
   webServer.on("/api/led", HTTP_GET, handleGetLedState);
   webServer.on("/api/restart", HTTP_POST, REQUIRE_AUTH, handleRestart);
 
+  hassManager.begin();
+
+  // Must be last
   webServer.begin();
 }
 
 void loop() {
   otaManager.loop();
+  tftManager.loop();
+  clockManager.loop();
+  hassManager.loop();
 }

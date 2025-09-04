@@ -1,5 +1,6 @@
 #include "OTAManager.h"
 #include <ArduinoOTA.h>
+#include "Globals.h"
 
 OTAManager::OTAManager() {}
 
@@ -11,6 +12,9 @@ void::OTAManager::begin() {
   ArduinoOTA.setPort(8266);
 
   ArduinoOTA.onStart([]() {
+    tftManager.unloadFont();
+    tftManager.clear();
+    tftManager.setBrightness(0);
     Serial.println("Received OTA request");
   });
   ArduinoOTA.onEnd([]() {

@@ -4,5 +4,24 @@
 		["/\\*tw\\*/ ([^;]*);", "'([^'|^']*)'"],
 		["/\\*tw\\*/ ([^;]*);", "\"([^\"]*)\""],
 		["/\\*tw\\*/ ([^;]*);", "`([^`]*)`"]
-	]
+	],
+	"files.associations": {
+		"string_view": "cpp",
+		"regex": "cpp",
+		"system_error": "cpp",
+		"optional": "cpp",
+		"istream": "cpp",
+		"ostream": "cpp",
+		"ratio": "cpp",
+		"array": "cpp",
+		"functional": "cpp",
+		"tuple": "cpp",
+		"type_traits": "cpp",
+		"utility": "cpp",
+		"variant": "cpp",
+		"string": "cpp",
+		"bitset": "cpp",
+		"initializer_list": "cpp",
+		"ranges": "cpp"
+	}
 }
