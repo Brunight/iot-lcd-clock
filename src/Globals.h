@@ -6,7 +6,6 @@
 #include "ClockManager/ClockManager.h"
 #include "DataFilesManager/DataFilesManager.h"
 #include "HassManager/HassManager.h"
-
 extern WebServer webServer;
 extern TftManager tftManager;
 extern ClockManager clockManager;

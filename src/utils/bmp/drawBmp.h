@@ -1,5 +1,5 @@
 #include "Arduino.h"
-#include "Littlefs.h"
+#include "LittleFS.h"
 #include "TFT_eSPI.h"
 
 

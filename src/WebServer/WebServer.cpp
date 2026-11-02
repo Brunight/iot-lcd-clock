@@ -3,7 +3,6 @@
 #include "WebServer.h"
 #include "ArduinoJsonJWT/ArduinoJsonJWT.h"
 #include "utils/User.h"
-#include "secrets.h"
 #include "static_files.h"
 #include <pgmspace.h>
 

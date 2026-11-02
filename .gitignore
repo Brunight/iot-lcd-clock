@@ -6,3 +6,7 @@
 src/secrets.h
 .cache/
 compile_commands.json
+
+secrets.ini
+clock*.ini
+!clock.example.ini

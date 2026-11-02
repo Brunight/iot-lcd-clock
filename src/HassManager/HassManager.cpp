@@ -1,13 +1,13 @@
 #include "HassManager/HassManager.h"
-#include "secrets.h"
 
 HassManager::HassManager() : client(), device(), mqtt(client, device) {};
 
 void HassManager::setup() { 
-  byte mac[WL_MAC_ADDR_LENGTH];
+  // byte mac[WL_MAC_ADDR_LENGTH];
+  byte mac[6];
   WiFi.macAddress(mac);
   device.setUniqueId(mac, sizeof(mac));
-  device.setName("NodeMCU_Clock");
+  device.setName(HASS_DEVICE_NAME);
   device.setSoftwareVersion("1.0.0");
   device.enableSharedAvailability();
 }

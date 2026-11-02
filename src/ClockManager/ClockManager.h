@@ -29,16 +29,21 @@ class ClockManager {
     void saveCurrentTimeColor();
     uint16_t getSavedTimeColor();
 
+    void setShouldBlinkColon(bool value);
+    void saveShouldBlinkColon();
+    bool getSavedShouldBlinkColon();
+
   private:
     JsonDocument queueDocument;
     JsonArray queue = queueDocument.to<JsonArray>();
     void addToQueue(String action, JsonObject data);
     void addToQueue(String action);
 
-    int pwmToPercentage(int value);
-    int percentageToPwm(int value);
+    int pwmToInt8(int value);
+    int int8ToPwm(int value);
 
     int brightness;
+    bool shouldBlinkColon;
     uint16_t timeColor;
     uint16_t shadedTimeColor;
 };

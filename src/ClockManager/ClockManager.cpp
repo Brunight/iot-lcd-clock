@@ -4,20 +4,27 @@
 
 #ifdef ESP32
 #include <WiFi.h>
+#include <HTTPClient.h>
 #elif defined(ESP8266)
 #include <ESP8266WiFi.h>
+#include <ESP8266HTTPClient.h>
 #endif
 #include <NTPClient.h>
 #include <WiFiUdp.h>
-#include <ESP8266HTTPClient.h>
 #include <WiFiClient.h>
 #include <TimeLib.h>
 #include "utils/removeAccentMarks.h"
-#include "secrets.h"
 #include "utils/bmp/drawBmp.h"
 #include "utils/rgb/24bitTo16bit.h"
 #include "utils/rgb/16bitTo24bit.h"
 #include "utils/rgb/darkenColor.h"
+
+// Debug logging over the websocket serial monitor. Enable with `-D DEBUG_LOG` in clock_N.ini.
+#ifdef DEBUG_LOG
+#define DEBUG_WS_LOG(msg) webServer.ws.textAll(msg)
+#else
+#define DEBUG_WS_LOG(msg) ((void)0)
+#endif
 
 ClockManager::ClockManager() {}
 
@@ -34,14 +41,16 @@ int colonX = 123;
 int colonY = timeY;
 
 bool enabled = true;
-bool blinkColon = true;
 
 int temperature = 99;
 int weatherCode = -1;
 char dayOrNight = ' ';
 
-String haName = "relogio_" + String(CLOCK_NUMBER);
-HALight led(haName.c_str(), HALight::BrightnessFeature | HALight::RGBFeature);
+String ledName = String(HASS_DEVICE_NAME) + "_led";
+HALight led(ledName.c_str(), HALight::BrightnessFeature | HALight::RGBFeature);
+
+String blinkColonName = String(HASS_DEVICE_NAME) + "_blink_colon";
+HASwitch blinkColon(blinkColonName.c_str());
 
 void ClockManager::begin() {
   webServer.on("/api/clock/brightness", HTTP_GET, REQUIRE_AUTH, [this](AsyncWebServerRequest* request) {
@@ -84,7 +93,7 @@ void ClockManager::begin() {
       colonY = value.toInt();
     }
     
-    if (!blinkColon) {
+    if (!this->shouldBlinkColon) {
       this->addToQueue("printColon");
     }
 
@@ -95,11 +104,12 @@ void ClockManager::begin() {
 
   this->setBrightness(this->getSavedBrightness());
   this->setTimeColor(this->getSavedTimeColor());
+  this->setShouldBlinkColon(this->getSavedShouldBlinkColon());
   
-  led.setName("Relógio");  // optional
+  led.setName("Luz Relógio");  // optional
   led.setIcon("mdi:clock-digital");
   led.setCurrentState(true);
-  led.setCurrentBrightness(pwmToPercentage(this->brightness));
+  led.setCurrentBrightness(pwmToInt8(this->brightness));
   uint8_t* color24bit = rgb16bitTo24bit(this->timeColor);
   led.setCurrentRGBColor(HALight::RGBColor(color24bit[0], color24bit[1], color24bit[2]));
 
@@ -122,7 +132,7 @@ void ClockManager::begin() {
 
   // 0 - 255
   led.onBrightnessCommand([this](uint8_t brightness, HALight* sender) {
-    int newBrightness = this->percentageToPwm(brightness);
+    int newBrightness = this->int8ToPwm(brightness);
     this->setBrightness(newBrightness);
     this->saveCurrentBrightness();
     sender->setBrightness(brightness);
@@ -136,6 +146,22 @@ void ClockManager::begin() {
 
     this->printTime(true);
     this->printSeconds(true);
+  });
+
+  blinkColon.setName("Piscar ':'");  // optional
+  blinkColon.setCurrentState(true);
+
+  blinkColon.onCommand([this](bool state, HASwitch* sender) {
+    sender->setState(state);
+
+    if (this->shouldBlinkColon == state) {
+      return;
+    }
+
+    this->setShouldBlinkColon(state);
+    this->saveShouldBlinkColon();
+
+    this->printAllInfo(true);
   });
   
   #ifdef SECRET_MQTT_TOPIC_WEATHER_TEMPERATURE
@@ -245,7 +271,7 @@ void ClockManager::printSeconds(bool force) {
   tftManager._tft.print(currentSecond < 10 ? "0" : "");
   tftManager._tft.print(currentSecond);
 
-  if (blinkColon) {
+  if (shouldBlinkColon) {
     tftManager.setFontSize(4);
     tftManager._tft.setCursor(colonX, colonY);
     tftManager._tft.setTextColor(currentSecond % 2 == 0 ? this->shadedTimeColor : this->timeColor, TFT_BLACK, true);
@@ -276,7 +302,7 @@ void ClockManager::printTime(bool force) {
   tftManager._tft.setCursor(0, timeY);
   tftManager._tft.print(currentHour < 10 ? "0" : "");
   tftManager._tft.print(currentHour);
-  if (blinkColon) {
+  if (shouldBlinkColon) {
     tftManager._tft.setCursor(186, timeY);
   } else {
     tftManager._tft.print(":");
@@ -440,6 +466,7 @@ void ClockManager::printWeather(bool force) {
   tftManager._tft.print("o"); 
 
   int iconId = parseWeatherCodeToIconId();
+  DEBUG_WS_LOG("{\"type\":\"log\",\"message\":\"" + String(iconId) + "\"}");
   
   if (iconId == 0) {
     tftManager._tft.setCursor(0, tftManager._tft.height() - tftManager._tft.fontHeight());
@@ -453,7 +480,7 @@ void ClockManager::printWeather(bool force) {
 
   const char* iconFilename = parseIconIdToFilename(iconId);
   char iconPath[50];
-  snprintf(iconPath, sizeof(iconPath), "assets/images/%s.bmp", iconFilename);
+  snprintf(iconPath, sizeof(iconPath), "/assets/images/%s.bmp", iconFilename);
   
   drawBmp(tftManager._tft, iconPath, tftManager._tft.getCursorX() + 10, secondsY);
 }
@@ -491,12 +518,12 @@ int ClockManager::getSavedBrightness() {
     return brightnessStr.toInt();
   }
 
-  return 1023;
+  return PWM_RANGE;
 }
 
 void ClockManager::setTimeColor(uint16_t color) {
   this->timeColor = color;
-  this->shadedTimeColor = darkenColor(color, 70);
+  this->shadedTimeColor = darkenColor(color, 60);
 }
 
 void ClockManager::saveCurrentTimeColor() {
@@ -513,10 +540,33 @@ uint16_t ClockManager::getSavedTimeColor() {
   return rgb24bitTo16bit(0, 255, 0);
 }
 
-int ClockManager::pwmToPercentage(int value) {
-  return (unsigned int)((value * 255) / 1000);
+void ClockManager::setShouldBlinkColon(bool value) {
+  this->shouldBlinkColon = value;
 }
 
-int ClockManager::percentageToPwm(int value) {
-  return (int)(1000 * value / 255);
+void ClockManager::saveShouldBlinkColon() {
+  dataFilesManager.save("clock/shouldBlinkColon", String((int)this->shouldBlinkColon));
+}
+
+bool ClockManager::getSavedShouldBlinkColon() {
+  String timeColorStr = dataFilesManager.load("clock/shouldBlinkColon");
+
+  if (timeColorStr.length()) {
+    return !!timeColorStr.toInt();
+  }
+  
+  return true;
+}
+
+int ClockManager::pwmToInt8(int value) {
+  DEBUG_WS_LOG("{\"type\":\"log\",\"value\":" + String((unsigned int)((value * 255) / PWM_RANGE)) + ", \"kind\": \"pwmToPercentage\"}");
+  return (unsigned int)((value * 255) / PWM_RANGE);
+}
+
+int ClockManager::int8ToPwm(int value) {
+  DEBUG_WS_LOG("{\"type\":\"log\",\"message\":\"value: " + String(value) + ", pwm: " + String((int)(PWM_RANGE * value / 255)) + "\", \"kind\": \"percentageToPwm\"}");
+  if (value < 20) {
+    return value * 2;
+  }
+  return (int)(PWM_RANGE * value / 255);
 }

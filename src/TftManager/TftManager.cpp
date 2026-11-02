@@ -12,7 +12,7 @@ TftManager::TftManager() {
   // Constructor
 
   this->activeFontSize = 0;
-  this->brightness = 1023;
+  this->brightness = PWM_RANGE;
 }
 
 #define FONT_1 "assets/fonts/FiraCode_Medium12"
@@ -21,11 +21,19 @@ TftManager::TftManager() {
 #define FONT_4 "assets/fonts/FiraCode_Medium54"
 
 void TftManager::setup() {
-  analogWriteRange(1023);
+  #ifdef ESP32
+  const int PWM_CHANNEL = 0;       // PWM channel (0-15 available)
+  // PWM_FREQUENCY and PWM_RESOLUTION are defined in TftManager.h
+  ledcSetup(PWM_CHANNEL, PWM_FREQUENCY, PWM_RESOLUTION);
+  ledcAttachPin(TFT_LED_PIN, PWM_CHANNEL);
+  ledcWrite(PWM_CHANNEL, this->brightness >> PWM_HW_SHIFT);
+  #elif defined(ESP8266)
+  analogWriteRange(PWM_RANGE);
   analogWrite(TFT_LED_PIN, this->brightness);
+  #endif
 
   _tft.begin();
-  _tft.setRotation(1);
+  _tft.setRotation(TFT_INITIAL_ROTATION);
   _tft.fillScreen(TFT_BLACK);
 
   _tft.setTextColor(TFT_WHITE, TFT_BLACK);
@@ -73,5 +81,9 @@ void TftManager::clear() {
 
 void TftManager::setBrightness(int brightness) {
   this->brightness = brightness;
+  #ifdef ESP32
+  ledcWrite(0, brightness >> PWM_HW_SHIFT);
+  #elif defined(ESP8266)
   analogWrite(TFT_LED_PIN, brightness);
+  #endif
 }

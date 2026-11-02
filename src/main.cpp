@@ -10,7 +10,6 @@
 #include <ESP8266WiFi.h>
 #endif
 
-#include "secrets.h"
 #include "Globals.h"
 #include "OTAManager/OTAManager.h"
 #include "assets/icons/wifi.h"
