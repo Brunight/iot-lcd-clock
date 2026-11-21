@@ -25,6 +25,11 @@ static void setColor(JsonObject json, const char* key, uint16_t color) {
 
 void DisplaySettings::toJson(JsonObject json) const {
   json["blinkColon"] = blinkColon;
+  json["showWeekday"] = showWeekday;
+  json["showDate"] = showDate;
+  json["showSeconds"] = showSeconds;
+  json["showTemperature"] = showTemperature;
+  json["showWeatherIcon"] = showWeatherIcon;
   setColor(json, "weekdayColor", weekdayColor);
   setColor(json, "dateColor", dateColor);
 
@@ -66,6 +71,11 @@ const char* DisplaySettings::merge(JsonObjectConst json) {
   DisplaySettings next = *this;
 
   if (!readBool(json, "blinkColon", next.blinkColon)) return "blinkColon must be a boolean";
+  if (!readBool(json, "showWeekday", next.showWeekday)) return "showWeekday must be a boolean";
+  if (!readBool(json, "showDate", next.showDate)) return "showDate must be a boolean";
+  if (!readBool(json, "showSeconds", next.showSeconds)) return "showSeconds must be a boolean";
+  if (!readBool(json, "showTemperature", next.showTemperature)) return "showTemperature must be a boolean";
+  if (!readBool(json, "showWeatherIcon", next.showWeatherIcon)) return "showWeatherIcon must be a boolean";
   if (!readColor(json, "weekdayColor", next.weekdayColor)) return "weekdayColor must be #rrggbb";
   if (!readColor(json, "dateColor", next.dateColor)) return "dateColor must be #rrggbb";
 

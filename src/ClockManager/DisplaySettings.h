@@ -7,6 +7,8 @@
 // User-editable display settings, served and updated as JSON by /api/clock/settings:
 // {
 //   "blinkColon": true,
+//   "showWeekday": true, "showDate": true, "showSeconds": true,
+//   "showTemperature": true, "showWeatherIcon": true,
 //   "weekdayColor": "#ffff00", "dateColor": "#ffff00",
 //   "temperature": {
 //     "useThresholds": true, "hotAbove": 28, "coldBelow": 20,
@@ -17,6 +19,13 @@
 // slightly from the one sent.
 struct DisplaySettings {
   bool blinkColon = true;
+
+  // Which parts of the screen are drawn. The time is always shown.
+  bool showWeekday = true;
+  bool showDate = true;
+  bool showSeconds = true;
+  bool showTemperature = true;
+  bool showWeatherIcon = true;
 
   uint16_t weekdayColor = 0xFFE0; // yellow
   uint16_t dateColor = 0xFFE0;

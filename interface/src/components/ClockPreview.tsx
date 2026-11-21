@@ -24,7 +24,7 @@ interface Props {
 	weather: MockWeather
 }
 
-/** Draws one frame like the firmware's printAllInfo(). Returns where the weather icon goes. */
+/** Draws one frame like the firmware's printAllInfo(). Returns where the weather icon goes, if shown. */
 function drawScreen(
 	display: Display,
 	now: Date,
@@ -45,9 +45,11 @@ function drawScreen(
 	display.print(pad(now.getMinutes()))
 
 	// printSeconds(): the blinking colon is dimmed on even seconds.
-	display.setFontSize(3)
-	display.setCursor(SECONDS_X, SECONDS_Y)
-	display.print(pad(now.getSeconds()))
+	if (settings.showSeconds) {
+		display.setFontSize(3)
+		display.setCursor(SECONDS_X, SECONDS_Y)
+		display.print(pad(now.getSeconds()))
+	}
 	if (settings.blinkColon) {
 		display.setFontSize(4)
 		display.setTextColor(now.getSeconds() % 2 === 0 ? darken565(timeColor, 60) : timeColor)
@@ -57,21 +59,30 @@ function drawScreen(
 
 	// printDate()
 	display.setFontSize(2)
-	display.setTextColor(hexTo565(settings.weekdayColor))
-	display.drawString(WEEKDAYS[now.getDay()] ?? '', 0, 0)
-	display.setTextColor(hexTo565(settings.dateColor))
-	display.drawString(`${pad(now.getDate())}/${pad(now.getMonth() + 1)}`, DISPLAY_WIDTH, 0, 'TR')
+	if (settings.showWeekday) {
+		display.setTextColor(hexTo565(settings.weekdayColor))
+		display.drawString(WEEKDAYS[now.getDay()] ?? '', 0, 0)
+	}
+	if (settings.showDate) {
+		display.setTextColor(hexTo565(settings.dateColor))
+		display.drawString(`${pad(now.getDate())}/${pad(now.getMonth() + 1)}`, DISPLAY_WIDTH, 0, 'TR')
+	}
 
-	// printWeather(): temperature, a small "o" as the degree sign, then the icon.
-	display.setFontSize(3)
-	display.setTextColor(hexTo565(temperatureColor(settings.temperature, weather.temperature)))
-	display.setCursor(0, SECONDS_Y)
-	display.print(String(weather.temperature))
-	display.setFontSize(1)
-	display.print('o')
+	// printWeather(): temperature, a small "o" as the degree sign, then the icon, which starts
+	// at the left edge when the temperature is hidden.
+	let iconX = 0
+	if (settings.showTemperature) {
+		display.setFontSize(3)
+		display.setTextColor(hexTo565(temperatureColor(settings.temperature, weather.temperature)))
+		display.setCursor(0, SECONDS_Y)
+		display.print(String(weather.temperature))
+		display.setFontSize(1)
+		display.print('o')
+		iconX = display.getCursorX() + ICON_GAP
+	}
 
 	display.flush()
-	return { x: display.getCursorX() + ICON_GAP, y: SECONDS_Y }
+	return settings.showWeatherIcon ? { x: iconX, y: SECONDS_Y } : null
 }
 
 /** The 320x240 display, drawn with the clock's own fonts and layout. */
@@ -114,7 +125,9 @@ export function ClockPreview({ light, settings, weather }: Props) {
 		if (!context) return
 		displayRef.current ??= new Display(context)
 		const iconPosition = drawScreen(displayRef.current, now, light, settings, weather)
-		if (icon) context.drawImage(icon, iconPosition.x, iconPosition.y, ICON_SIZE, ICON_SIZE)
+		if (icon && iconPosition) {
+			context.drawImage(icon, iconPosition.x, iconPosition.y, ICON_SIZE, ICON_SIZE)
+		}
 	}, [now, light, settings, weather, icon])
 
 	// Keep low brightness visible in the preview; the real backlight goes much darker.

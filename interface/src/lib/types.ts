@@ -29,6 +29,12 @@ export interface TemperatureSettings {
 /** GET/POST /api/clock/settings. Colours are #rrggbb. */
 export interface Settings {
 	blinkColon: boolean
+	/** Which parts of the screen are drawn. The time is always shown. */
+	showWeekday: boolean
+	showDate: boolean
+	showSeconds: boolean
+	showTemperature: boolean
+	showWeatherIcon: boolean
 	weekdayColor: string
 	dateColor: string
 	temperature: TemperatureSettings

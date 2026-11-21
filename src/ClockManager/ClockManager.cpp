@@ -37,6 +37,7 @@ HTTPClient http;
 // int timeY = 80;
 int timeY = 72;
 int secondsY = 180;
+int secondsX = 230;
 int colonX = 123;
 int colonY = timeY;
 
@@ -52,7 +53,8 @@ TFT_eSprite shadedColonSprite(&tftManager._tft);
 int16_t colonSpriteDx = 0;
 int16_t colonSpriteDy = 0;
 
-int temperature = 99;
+int temperature = 0;
+bool hasTemperature = false; // false until the first reading arrives over MQTT
 int weatherCode = -1;
 char dayOrNight = ' ';
 
@@ -231,11 +233,19 @@ void ClockManager::begin() {
   hassManager.mqtt.onMessage([](const char* topic, const uint8_t* payloadBuffer, uint16_t length) {
     String topicStr = String(topic);
     if (topicStr.equals(SECRET_MQTT_TOPIC_WEATHER_TEMPERATURE)) {
-      const HANumeric& number = HANumeric::fromStr(payloadBuffer, length);
-      if (!number.isUInt16()) {
+      // Accepts negative and decimal readings ("-3", "23.6"), rounded to whole degrees.
+      char payload[16];
+      size_t size = min((size_t)length, sizeof(payload) - 1);
+      memcpy(payload, payloadBuffer, size);
+      payload[size] = '\0';
+
+      char* end;
+      float value = strtof(payload, &end);
+      if (end == payload || value < -99 || value > 199) {
         return;
       }
-      temperature = number.toUInt16();
+      temperature = lroundf(value);
+      hasTemperature = true;
       return;
     }
 
@@ -283,6 +293,8 @@ void ClockManager::loop() {
       this->settings.merge(queue[0]["data"].as<JsonObjectConst>());
       this->saveSettings();
       if (enabled) {
+        // Clear first, so parts that were just hidden disappear.
+        tftManager.clear();
         this->printAllInfo(true);
       }
       this->broadcastState();
@@ -347,12 +359,14 @@ void ClockManager::printSeconds(bool force) {
 
   lastSeconds = currentSecond;
   
-  tftManager._tft.setTextColor(this->timeColor, TFT_BLACK, true);
-  tftManager.setFontSize(3);
-  
-  tftManager._tft.setCursor(230, secondsY);
-  tftManager._tft.print(currentSecond < 10 ? "0" : "");
-  tftManager._tft.print(currentSecond);
+  if (this->settings.showSeconds) {
+    tftManager._tft.setTextColor(this->timeColor, TFT_BLACK, true);
+    tftManager.setFontSize(3);
+
+    tftManager._tft.setCursor(secondsX, secondsY);
+    tftManager._tft.print(currentSecond < 10 ? "0" : "");
+    tftManager._tft.print(currentSecond);
+  }
 
   if (this->settings.blinkColon) {
     TFT_eSprite& sprite = currentSecond % 2 == 0 ? shadedColonSprite : colonSprite;
@@ -415,11 +429,25 @@ void ClockManager::printDate(bool force) {
   lastDate = currentDate;
 
   tftManager.setFontSize(2);
-  tftManager._tft.setTextColor(this->settings.weekdayColor, TFT_BLACK, true);
-  tftManager._tft.drawString(dow_matrix[weekday(epochTime) - 1], 0, 0);
-  tftManager._tft.setTextColor(this->settings.dateColor, TFT_BLACK, true);
-  tftManager._tft.setTextDatum(TR_DATUM);
-  tftManager._tft.drawString(lastDate, tftManager._tft.width(), 0);
+
+  if (this->settings.showWeekday) {
+    // Pad to the widest name, so a shorter one erases the previous day's leftover letters
+    // ("Terca" after "Segunda" would otherwise read "Tercada").
+    int16_t weekdayWidth = 0;
+    for (const char* name : dow_matrix) {
+      weekdayWidth = max(weekdayWidth, tftManager._tft.textWidth(name));
+    }
+    tftManager._tft.setTextPadding(weekdayWidth);
+    tftManager._tft.setTextColor(this->settings.weekdayColor, TFT_BLACK, true);
+    tftManager._tft.drawString(dow_matrix[weekday(epochTime) - 1], 0, 0);
+    tftManager._tft.setTextPadding(0);
+  }
+
+  if (this->settings.showDate) {
+    tftManager._tft.setTextColor(this->settings.dateColor, TFT_BLACK, true);
+    tftManager._tft.setTextDatum(TR_DATUM);
+    tftManager._tft.drawString(lastDate, tftManager._tft.width(), 0);
+  }
   tftManager._tft.setTextDatum(TL_DATUM);
 }
 void ClockManager::printDate() {
@@ -526,35 +554,59 @@ const char* parseIconIdToFilename(int iconId) {
 }
 
 int lastTemperature = temperature;
+bool lastHasTemperature = hasTemperature;
 int lastWeatherCode = weatherCode;
 char lastDayOrNight = dayOrNight;
 
 const int weatherIconSize = 60;
+const int weatherIconGap = 10;
 
 void ClockManager::printWeather(bool force) {
-  if ((temperature == lastTemperature && weatherCode == lastWeatherCode && dayOrNight == lastDayOrNight && !force) || temperature == 99 || weatherCode == -1) {
+  bool changed = temperature != lastTemperature || hasTemperature != lastHasTemperature ||
+    weatherCode != lastWeatherCode || dayOrNight != lastDayOrNight;
+  if (!changed && !force) {
     return;
   }
 
   lastTemperature = temperature;
+  lastHasTemperature = hasTemperature;
   lastWeatherCode = weatherCode;
   lastDayOrNight = dayOrNight;
 
-  tftManager.setFontSize(3);
-  tftManager._tft.setTextColor(this->settings.temperatureColor(temperature), TFT_BLACK, true);
-  tftManager._tft.setCursor(0, secondsY);
-  tftManager._tft.print(temperature);
-  tftManager.setFontSize(1);
-  tftManager._tft.print("o"); 
+  bool drawTemperature = this->settings.showTemperature && hasTemperature;
+  bool drawIcon = this->settings.showWeatherIcon && weatherCode != -1;
+
+  // Clear the whole weather area (bottom left, up to the seconds) before drawing: a shorter
+  // temperature ("9" after "10", "5" after "-5") moves the icon left, and would otherwise
+  // leave old digits and part of the old icon behind.
+  tftManager._tft.fillRect(0, secondsY, secondsX, tftManager._tft.height() - secondsY, TFT_BLACK);
+
+  // The icon follows the temperature, or starts at the left edge when it is hidden.
+  int16_t iconX = 0;
+  if (drawTemperature) {
+    tftManager.setFontSize(3);
+    tftManager._tft.setTextColor(this->settings.temperatureColor(temperature), TFT_BLACK, true);
+    tftManager._tft.setCursor(0, secondsY);
+    tftManager._tft.print(temperature);
+    tftManager.setFontSize(1);
+    tftManager._tft.print("o");
+    iconX = tftManager._tft.getCursorX() + weatherIconGap;
+  }
+
+  if (!drawIcon) {
+    return;
+  }
 
   int iconId = parseWeatherCodeToIconId();
   DEBUG_WS_LOG("{\"type\":\"log\",\"message\":\"" + String(iconId) + "\"}");
-  
+
   if (iconId == 0) {
-    tftManager._tft.setCursor(0, tftManager._tft.height() - tftManager._tft.fontHeight());
+    // No icon for this weather code: show the code where the icon would be.
+    tftManager.setFontSize(1);
+    tftManager._tft.setTextColor(TFT_WHITE, TFT_BLACK, true);
+    tftManager._tft.setCursor(iconX, secondsY);
     tftManager._tft.print(weatherCode);
     tftManager._tft.print("?");
-
     return;
   }
 
@@ -563,8 +615,8 @@ void ClockManager::printWeather(bool force) {
   const char* iconFilename = parseIconIdToFilename(iconId);
   char iconPath[50];
   snprintf(iconPath, sizeof(iconPath), "/assets/images/%s.bmp", iconFilename);
-  
-  drawBmp(tftManager._tft, iconPath, tftManager._tft.getCursorX() + 10, secondsY);
+
+  drawBmp(tftManager._tft, iconPath, iconX, secondsY);
 }
 
 void ClockManager::printWeather() {

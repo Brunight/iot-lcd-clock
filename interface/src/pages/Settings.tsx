@@ -88,7 +88,7 @@ export function SettingsPage() {
 						weather={mockWeather(temperature, temperature.useThresholds ? previewState : 'normal')}
 					/>
 				</div>
-				{temperature.useThresholds && (
+				{shown.showTemperature && temperature.useThresholds && (
 					<div role="tablist" class="tabs tabs-box tabs-xs" aria-label="Temperatura da prévia">
 						{PREVIEW_STATES.map(({ state, label }) => (
 							<button
@@ -108,86 +108,104 @@ export function SettingsPage() {
 			</div>
 
 			<Section title="Tela">
-				<label class="flex cursor-pointer items-center gap-4 p-4">
-					<div class="flex-1">
-						<div class="font-medium">Piscar os dois-pontos</div>
-						<div class="text-base-content/60 text-sm">
-							Pisca o “:” entre as horas e os minutos a cada segundo.
-						</div>
-					</div>
-					<input
-						type="checkbox"
-						class="toggle toggle-primary"
-						checked={shown.blinkColon}
-						onChange={(e) => save({ blinkColon: e.currentTarget.checked })}
-					/>
-				</label>
-				<ColorField
+				<ToggleField
+					label="Piscar os dois-pontos"
+					description="Pisca o “:” entre as horas e os minutos a cada segundo."
+					checked={shown.blinkColon}
+					onChange={(blinkColon) => save({ blinkColon })}
+				/>
+			</Section>
+
+			<Section title="Mostrar na tela">
+				<ToggleField
 					label="Dia da semana"
-					value={shown.weekdayColor}
-					onInput={(color) => preview({ weekdayColor: color })}
-					onChange={(color) => save({ weekdayColor: color })}
+					checked={shown.showWeekday}
+					onChange={(showWeekday) => save({ showWeekday })}
 				/>
-				<ColorField
-					label="Data"
-					value={shown.dateColor}
-					onInput={(color) => preview({ dateColor: color })}
-					onChange={(color) => save({ dateColor: color })}
-				/>
-			</Section>
-
-			<Section title="Temperatura">
-				<label class="flex cursor-pointer items-center gap-4 p-4">
-					<div class="flex-1">
-						<div class="font-medium">Cor por faixa</div>
-						<div class="text-base-content/60 text-sm">
-							Muda a cor da temperatura quando está quente ou frio.
-						</div>
-					</div>
-					<input
-						type="checkbox"
-						class="toggle toggle-primary"
-						checked={temperature.useThresholds}
-						onChange={(e) => save({ temperature: { useThresholds: e.currentTarget.checked } })}
+				{shown.showWeekday && (
+					<ColorField
+						label={<span class="text-base-content/70 pl-4 font-normal">Cor</span>}
+						value={shown.weekdayColor}
+						onInput={(color) => preview({ weekdayColor: color })}
+						onChange={(color) => save({ weekdayColor: color })}
 					/>
-				</label>
-
-				{temperature.useThresholds ? (
-					<>
-						<ThresholdField
-							label="Quente acima de"
-							value={temperature.hotAbove}
-							onChange={(hotAbove) => {
-								if (hotAbove < temperature.coldBelow) {
-									toast('“Quente” não pode começar abaixo de “Frio”', 'error')
-									return false
-								}
-								setPreviewState('hot')
-								save({ temperature: { hotAbove } })
-								return true
-							}}
-						/>
-						{temperatureColorField('hotColor', 'Quente', 'hot')}
-						{temperatureColorField('normalColor', 'Normal', 'normal')}
-						<ThresholdField
-							label="Frio abaixo de"
-							value={temperature.coldBelow}
-							onChange={(coldBelow) => {
-								if (coldBelow > temperature.hotAbove) {
-									toast('“Frio” não pode começar acima de “Quente”', 'error')
-									return false
-								}
-								setPreviewState('cold')
-								save({ temperature: { coldBelow } })
-								return true
-							}}
-						/>
-						{temperatureColorField('coldColor', 'Frio', 'cold')}
-					</>
-				) : (
-					temperatureColorField('normalColor', 'Cor', 'normal')
 				)}
+				<ToggleField
+					label="Data"
+					checked={shown.showDate}
+					onChange={(showDate) => save({ showDate })}
+				/>
+				{shown.showDate && (
+					<ColorField
+						label={<span class="text-base-content/70 pl-4 font-normal">Cor</span>}
+						value={shown.dateColor}
+						onInput={(color) => preview({ dateColor: color })}
+						onChange={(color) => save({ dateColor: color })}
+					/>
+				)}
+				<ToggleField
+					label="Segundos"
+					checked={shown.showSeconds}
+					onChange={(showSeconds) => save({ showSeconds })}
+				/>
+				<ToggleField
+					label="Temperatura"
+					checked={shown.showTemperature}
+					onChange={(showTemperature) => save({ showTemperature })}
+				/>
+				<ToggleField
+					label="Ícone do clima"
+					checked={shown.showWeatherIcon}
+					onChange={(showWeatherIcon) => save({ showWeatherIcon })}
+				/>
 			</Section>
+
+			{shown.showTemperature && (
+				<Section title="Temperatura">
+					<ToggleField
+						label="Cor por faixa"
+						description="Muda a cor da temperatura quando está quente ou frio."
+						checked={temperature.useThresholds}
+						onChange={(useThresholds) => save({ temperature: { useThresholds } })}
+					/>
+
+					{temperature.useThresholds ? (
+						<>
+							<ThresholdField
+								label="Quente acima de"
+								value={temperature.hotAbove}
+								onChange={(hotAbove) => {
+									if (hotAbove < temperature.coldBelow) {
+										toast('“Quente” não pode começar abaixo de “Frio”', 'error')
+										return false
+									}
+									setPreviewState('hot')
+									save({ temperature: { hotAbove } })
+									return true
+								}}
+							/>
+							{temperatureColorField('hotColor', 'Quente', 'hot')}
+							{temperatureColorField('normalColor', 'Normal', 'normal')}
+							<ThresholdField
+								label="Frio abaixo de"
+								value={temperature.coldBelow}
+								onChange={(coldBelow) => {
+									if (coldBelow > temperature.hotAbove) {
+										toast('“Frio” não pode começar acima de “Quente”', 'error')
+										return false
+									}
+									setPreviewState('cold')
+									save({ temperature: { coldBelow } })
+									return true
+								}}
+							/>
+							{temperatureColorField('coldColor', 'Frio', 'cold')}
+						</>
+					) : (
+						temperatureColorField('normalColor', 'Cor', 'normal')
+					)}
+				</Section>
+			)}
 
 			<Section title="Dispositivo">
 				<dl class="divide-base-300 divide-y text-sm">
@@ -240,6 +258,30 @@ function Section({ title, children }: { title: string; children: ComponentChildr
 			</h2>
 			<div class="bg-base-200 divide-base-300 divide-y overflow-hidden rounded-box">{children}</div>
 		</section>
+	)
+}
+
+interface ToggleFieldProps {
+	label: string
+	description?: string
+	checked: boolean
+	onChange: (checked: boolean) => void
+}
+
+function ToggleField({ label, description, checked, onChange }: ToggleFieldProps) {
+	return (
+		<label class="flex cursor-pointer items-center gap-4 p-4">
+			<div class="flex-1">
+				<div class="font-medium">{label}</div>
+				{description && <div class="text-base-content/60 text-sm">{description}</div>}
+			</div>
+			<input
+				type="checkbox"
+				class="toggle toggle-primary"
+				checked={checked}
+				onChange={(e) => onChange(e.currentTarget.checked)}
+			/>
+		</label>
 	)
 }
 
