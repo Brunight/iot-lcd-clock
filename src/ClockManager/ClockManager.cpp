@@ -16,8 +16,8 @@
 #include "utils/removeAccentMarks.h"
 #include "utils/bmp/drawBmp.h"
 #include "utils/rgb/24bitTo16bit.h"
-#include "utils/rgb/16bitTo24bit.h"
 #include "utils/rgb/darkenColor.h"
+#include <LittleFS.h>
 
 // Debug logging over the websocket serial monitor. Enable with `-D DEBUG_LOG` in clock_N.ini.
 #ifdef DEBUG_LOG
@@ -42,6 +42,16 @@ int colonY = timeY;
 
 bool enabled = true;
 
+// The blinking colon, pre-rendered in both colours and cropped to the glyph. printSeconds()
+// draws the seconds with font 3, so drawing the colon with font 4 meant loading a font from
+// LittleFS between the two, and the colon visibly lagged the seconds. Pushing a sprite
+// instead draws both within a few milliseconds.
+TFT_eSprite colonSprite(&tftManager._tft);
+TFT_eSprite shadedColonSprite(&tftManager._tft);
+// Offset of the glyph's pixels from the text cursor at (colonX, colonY).
+int16_t colonSpriteDx = 0;
+int16_t colonSpriteDy = 0;
+
 int temperature = 99;
 int weatherCode = -1;
 char dayOrNight = ' ';
@@ -49,8 +59,20 @@ char dayOrNight = ' ';
 String ledName = String(HASS_DEVICE_NAME) + "_led";
 HALight led(ledName.c_str(), HALight::BrightnessFeature | HALight::RGBFeature);
 
-String blinkColonName = String(HASS_DEVICE_NAME) + "_blink_colon";
-HASwitch blinkColon(blinkColonName.c_str());
+// Settings that used to be HA entities. Their retained discovery configs are cleared on
+// MQTT connect so Home Assistant removes the stale entities.
+// Safe to delete once every clock has been flashed with this firmware.
+const char* const removedHassEntities[][2] = {
+  {"switch", "_blink_colon"},
+};
+
+// RGB565 -> RGB888, replicating the high bits so 0xFFFF maps to pure white.
+static HALight::RGBColor rgb565ToRGBColor(uint16_t color) {
+  uint8_t r = (color >> 11) & 0x1F;
+  uint8_t g = (color >> 5) & 0x3F;
+  uint8_t b = color & 0x1F;
+  return HALight::RGBColor((r << 3) | (r >> 2), (g << 2) | (g >> 4), (b << 3) | (b >> 2));
+}
 
 void ClockManager::begin() {
   webServer.on("/api/clock/brightness", HTTP_GET, REQUIRE_AUTH, [this](AsyncWebServerRequest* request) {
@@ -93,83 +115,119 @@ void ClockManager::begin() {
       colonY = value.toInt();
     }
     
-    if (!this->shouldBlinkColon) {
+    if (!this->settings.blinkColon) {
       this->addToQueue("printColon");
     }
 
     request->send(201);
   });
 
+  webServer.on("/api/clock/settings", HTTP_GET, REQUIRE_AUTH, [this](AsyncWebServerRequest* request) {
+    request->send(200, "application/json", this->getSettingsJson());
+  });
+  // Partial update: only the keys present in the body are changed.
+  webServer.on("/api/clock/settings", HTTP_POST, REQUIRE_AUTH, [this](AsyncWebServerRequest* request, String body) {
+    JsonDocument doc;
+    if (deserializeJson(doc, body) || !doc.is<JsonObject>()) {
+      request->send(400, "application/json", "{\"error\":\"Invalid JSON body\"}");
+      return;
+    }
+
+    // Validate against a copy here, so a bad request gets a 400. Applying, saving and
+    // redrawing run in loop(), not in the web server's async context.
+    DisplaySettings next = this->settings;
+    const char* error = next.merge(doc.as<JsonObjectConst>());
+    if (error) {
+      request->send(400, "application/json", "{\"error\":\"" + String(error) + "\"}");
+      return;
+    }
+
+    this->addToQueue("setSettings", doc.as<JsonObject>());
+
+    JsonDocument responseDoc;
+    next.toJson(responseDoc.to<JsonObject>());
+    String response;
+    serializeJson(responseDoc, response);
+    request->send(200, "application/json", response);
+  });
+
+  webServer.on("/api/clock/light", HTTP_GET, REQUIRE_AUTH, [this](AsyncWebServerRequest* request) {
+    request->send(200, "application/json", this->getLightJson());
+  });
+  // Partial update: {"on": bool, "brightness": 0-255, "color": "#rrggbb"}, any subset.
+  // Applied in loop() through the queue, so the response carries the requested state.
+  webServer.on("/api/clock/light", HTTP_POST, REQUIRE_AUTH, [this](AsyncWebServerRequest* request, String body) {
+    JsonDocument doc;
+    if (deserializeJson(doc, body) || !doc.is<JsonObject>()) {
+      request->send(400, "application/json", "{\"error\":\"Invalid JSON body\"}");
+      return;
+    }
+
+    JsonDocument dataDocument;
+    JsonObject data = dataDocument.to<JsonObject>();
+
+    if (doc["on"].is<bool>()) {
+      data["on"] = doc["on"].as<bool>();
+    }
+    if (doc["brightness"].is<int>()) {
+      data["brightness"] = constrain(doc["brightness"].as<int>(), 0, 255);
+    }
+    if (doc["color"].is<const char*>()) {
+      const char* color = doc["color"];
+      if (strlen(color) != 7 || color[0] != '#') {
+        request->send(400, "application/json", "{\"error\":\"color must be #rrggbb\"}");
+        return;
+      }
+      data["color"] = strtoul(color + 1, nullptr, 16);
+    }
+
+    this->addToQueue("setLight", data);
+    request->send(202);
+  });
+
   dataFilesManager.begin();
 
   this->setBrightness(this->getSavedBrightness());
   this->setTimeColor(this->getSavedTimeColor());
-  this->setShouldBlinkColon(this->getSavedShouldBlinkColon());
+  this->loadSettings();
   
   led.setName("Luz Relógio");  // optional
   led.setIcon("mdi:clock-digital");
   led.setCurrentState(true);
   led.setCurrentBrightness(pwmToInt8(this->brightness));
-  uint8_t* color24bit = rgb16bitTo24bit(this->timeColor);
-  led.setCurrentRGBColor(HALight::RGBColor(color24bit[0], color24bit[1], color24bit[2]));
+  led.setCurrentRGBColor(rgb565ToRGBColor(this->timeColor));
 
+  // HA callbacks run inside mqtt.loop(), i.e. in loop(), so they can apply changes directly.
   led.onStateCommand([this](bool state, HALight* sender) {
-    sender->setState(state);
-
-    if (enabled == state) {
-      return;
-    }
-
-    this->setBrightness(state ? this->getSavedBrightness() : 0);
-    enabled = state;
-
-    if (!state) {
-      tftManager.clear();
-    } else {
-      this->printAllInfo(true);
-    }
+    this->applyLightState(state);
   });
 
   // 0 - 255
   led.onBrightnessCommand([this](uint8_t brightness, HALight* sender) {
-    int newBrightness = this->int8ToPwm(brightness);
-    this->setBrightness(newBrightness);
-    this->saveCurrentBrightness();
-    sender->setBrightness(brightness);
+    this->applyLightBrightness(brightness);
   });
 
   led.onRGBColorCommand([this](HALight::RGBColor color, HALight* sender) {
-    int16_t color16bit = rgb24bitTo16bit(color.red, color.green, color.blue);
-    this->setTimeColor(color16bit);
-    this->saveCurrentTimeColor();
-    sender->setRGBColor(color);
-
-    this->printTime(true);
-    this->printSeconds(true);
+    this->applyLightColor(color);
   });
 
-  blinkColon.setName("Piscar ':'");  // optional
-  blinkColon.setCurrentState(true);
-
-  blinkColon.onCommand([this](bool state, HASwitch* sender) {
-    sender->setState(state);
-
-    if (this->shouldBlinkColon == state) {
-      return;
+  // HAMqtt has a single onConnected callback, so everything that runs on connect lives here.
+  hassManager.mqtt.onConnected([this]() {
+    for (const auto& entity : removedHassEntities) {
+      // <discovery prefix>/<component>/<device unique id>/<object id>/config
+      String topic = String(hassManager.mqtt.getDiscoveryPrefix()) + "/" + entity[0] + "/" +
+        hassManager.device.getUniqueId() + "/" + HASS_DEVICE_NAME + entity[1] + "/config";
+      hassManager.mqtt.publish(topic.c_str(), "", true);
     }
 
-    this->setShouldBlinkColon(state);
-    this->saveShouldBlinkColon();
-
-    this->printAllInfo(true);
-  });
-  
-  #ifdef SECRET_MQTT_TOPIC_WEATHER_TEMPERATURE
-  #ifdef SECRET_MQTT_TOPIC_WEATHER_CODE
-  hassManager.mqtt.onConnected([this]() {
+    #if defined(SECRET_MQTT_TOPIC_WEATHER_TEMPERATURE) && defined(SECRET_MQTT_TOPIC_WEATHER_CODE)
     hassManager.mqtt.subscribe(SECRET_MQTT_TOPIC_WEATHER_TEMPERATURE);
     hassManager.mqtt.subscribe(SECRET_MQTT_TOPIC_WEATHER_CODE);
+    #endif
   });
+
+  #ifdef SECRET_MQTT_TOPIC_WEATHER_TEMPERATURE
+  #ifdef SECRET_MQTT_TOPIC_WEATHER_CODE
   hassManager.mqtt.onMessage([](const char* topic, const uint8_t* payloadBuffer, uint16_t length) {
     String topicStr = String(topic);
     if (topicStr.equals(SECRET_MQTT_TOPIC_WEATHER_TEMPERATURE)) {
@@ -206,23 +264,44 @@ void ClockManager::begin() {
 void ClockManager::loop() {
   timeClient.update();
 
-  if (!enabled) {
-    return;
-  }
-  
+  // The queue is processed even while the light is off, so a web request can turn it back on.
+  // Drawing actions are skipped while off; turning on redraws everything.
   if (queue.size() > 0) {
     String action = queue[0]["action"];
 
-    if (action == "printAllInfo") {
+    if (action == "printAllInfo" && enabled) {
       this->printAllInfo(true);
     }
-    if (action == "printSeconds") {
+    if (action == "printSeconds" && enabled) {
       this->printSeconds(true);
     }
-    if (action == "printTime") {
+    if (action == "printTime" && enabled) {
       this->printTime(true);
     }
-    if (action == "printColon") {
+    if (action == "setSettings") {
+      // Already validated by the request handler.
+      this->settings.merge(queue[0]["data"].as<JsonObjectConst>());
+      this->saveSettings();
+      if (enabled) {
+        this->printAllInfo(true);
+      }
+      this->broadcastState();
+    }
+    if (action == "setLight") {
+      JsonObject data = queue[0]["data"];
+      // Changing brightness or colour turns the light on, like a Home Assistant light.
+      if (data["on"].is<bool>()) {
+        this->applyLightState(data["on"].as<bool>());
+      }
+      if (data["brightness"].is<int>()) {
+        this->applyLightBrightness(data["brightness"].as<int>());
+      }
+      if (data["color"].is<uint32_t>()) {
+        uint32_t rgb = data["color"].as<uint32_t>();
+        this->applyLightColor(HALight::RGBColor((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF));
+      }
+    }
+    if (action == "printColon" && enabled) {
       tftManager._tft.setTextColor(this->timeColor, TFT_BLACK, true);
 
       tftManager.setFontSize(4);
@@ -232,6 +311,10 @@ void ClockManager::loop() {
     }
 
     queue.remove(0);
+  }
+
+  if (!enabled) {
+    return;
   }
 
   this->printAllInfo();
@@ -271,11 +354,9 @@ void ClockManager::printSeconds(bool force) {
   tftManager._tft.print(currentSecond < 10 ? "0" : "");
   tftManager._tft.print(currentSecond);
 
-  if (shouldBlinkColon) {
-    tftManager.setFontSize(4);
-    tftManager._tft.setCursor(colonX, colonY);
-    tftManager._tft.setTextColor(currentSecond % 2 == 0 ? this->shadedTimeColor : this->timeColor, TFT_BLACK, true);
-    tftManager._tft.print(":");
+  if (this->settings.blinkColon) {
+    TFT_eSprite& sprite = currentSecond % 2 == 0 ? shadedColonSprite : colonSprite;
+    sprite.pushSprite(colonX + colonSpriteDx, colonY + colonSpriteDy);
   }
 }
 
@@ -302,7 +383,7 @@ void ClockManager::printTime(bool force) {
   tftManager._tft.setCursor(0, timeY);
   tftManager._tft.print(currentHour < 10 ? "0" : "");
   tftManager._tft.print(currentHour);
-  if (shouldBlinkColon) {
+  if (this->settings.blinkColon) {
     tftManager._tft.setCursor(186, timeY);
   } else {
     tftManager._tft.print(":");
@@ -334,8 +415,9 @@ void ClockManager::printDate(bool force) {
   lastDate = currentDate;
 
   tftManager.setFontSize(2);
-  tftManager._tft.setTextColor(TFT_YELLOW, TFT_BLACK, true);
+  tftManager._tft.setTextColor(this->settings.weekdayColor, TFT_BLACK, true);
   tftManager._tft.drawString(dow_matrix[weekday(epochTime) - 1], 0, 0);
+  tftManager._tft.setTextColor(this->settings.dateColor, TFT_BLACK, true);
   tftManager._tft.setTextDatum(TR_DATUM);
   tftManager._tft.drawString(lastDate, tftManager._tft.width(), 0);
   tftManager._tft.setTextDatum(TL_DATUM);
@@ -459,7 +541,7 @@ void ClockManager::printWeather(bool force) {
   lastDayOrNight = dayOrNight;
 
   tftManager.setFontSize(3);
-  tftManager._tft.setTextColor(temperature > 28 ? 0x9883 : temperature > 19 ? 0xCC26 : 0x1334, TFT_BLACK, true);
+  tftManager._tft.setTextColor(this->settings.temperatureColor(temperature), TFT_BLACK, true);
   tftManager._tft.setCursor(0, secondsY);
   tftManager._tft.print(temperature);
   tftManager.setFontSize(1);
@@ -524,6 +606,47 @@ int ClockManager::getSavedBrightness() {
 void ClockManager::setTimeColor(uint16_t color) {
   this->timeColor = color;
   this->shadedTimeColor = darkenColor(color, 60);
+  this->renderColonSprites();
+}
+
+void ClockManager::renderColonSprites() {
+  // A sprite has its own font state, so loading font 4 here doesn't touch the screen's font.
+  colonSprite.loadFont(FONT_4, LittleFS);
+
+  uint16_t glyph;
+  if (!colonSprite.fontLoaded || !colonSprite.getUnicodeIndex(':', &glyph)) {
+    colonSprite.unloadFont();
+    return;
+  }
+
+  int16_t width = colonSprite.gWidth[glyph];
+  int16_t height = colonSprite.gHeight[glyph];
+  // Same placement as TFT_eSPI's drawGlyph(): x + gdX, y + maxAscent - gdY.
+  colonSpriteDx = colonSprite.gdX[glyph];
+  colonSpriteDy = colonSprite.gFont.maxAscent - colonSprite.gdY[glyph];
+
+  colonSprite.deleteSprite();
+  shadedColonSprite.deleteSprite();
+  if (!colonSprite.createSprite(width, height) || !shadedColonSprite.createSprite(width, height)) {
+    colonSprite.unloadFont();
+    return;
+  }
+
+  // Only colonSprite has the font loaded: render the shaded colour into it and copy the
+  // pixels over, then render the normal colour.
+  auto renderColon = [](uint16_t color) {
+    colonSprite.setTextWrap(false, false);
+    colonSprite.fillSprite(TFT_BLACK);
+    colonSprite.setTextColor(color, TFT_BLACK);
+    colonSprite.setCursor(-colonSpriteDx, -colonSpriteDy);
+    colonSprite.print(":");
+  };
+
+  renderColon(this->shadedTimeColor);
+  memcpy(shadedColonSprite.getPointer(), colonSprite.getPointer(), width * height * sizeof(uint16_t));
+  renderColon(this->timeColor);
+
+  colonSprite.unloadFont();
 }
 
 void ClockManager::saveCurrentTimeColor() {
@@ -540,22 +663,113 @@ uint16_t ClockManager::getSavedTimeColor() {
   return rgb24bitTo16bit(0, 255, 0);
 }
 
-void ClockManager::setShouldBlinkColon(bool value) {
-  this->shouldBlinkColon = value;
-}
-
-void ClockManager::saveShouldBlinkColon() {
-  dataFilesManager.save("clock/shouldBlinkColon", String((int)this->shouldBlinkColon));
-}
-
-bool ClockManager::getSavedShouldBlinkColon() {
-  String timeColorStr = dataFilesManager.load("clock/shouldBlinkColon");
-
-  if (timeColorStr.length()) {
-    return !!timeColorStr.toInt();
+void ClockManager::loadSettings() {
+  String json = dataFilesManager.load("clock/settings.json");
+  if (json.length()) {
+    JsonDocument doc;
+    if (!deserializeJson(doc, json)) {
+      this->settings.merge(doc.as<JsonObjectConst>());
+    }
+    return;
   }
-  
-  return true;
+
+  // Before settings.json, blink colon was the only setting, saved in its own file.
+  String blinkColon = dataFilesManager.load("clock/shouldBlinkColon");
+  if (blinkColon.length()) {
+    this->settings.blinkColon = blinkColon.toInt();
+  }
+}
+
+void ClockManager::saveSettings() {
+  dataFilesManager.save("clock/settings.json", this->getSettingsJson());
+  dataFilesManager.remove("clock/shouldBlinkColon");
+}
+
+// The HALight object is the single source of truth for the light's state, for both
+// Home Assistant and the web interface. setState/setBrightness/setRGBColor only update
+// the stored value when the MQTT publish succeeds, so the setCurrent* calls keep it
+// correct while offline.
+
+void ClockManager::applyLightState(bool on) {
+  led.setState(on);
+  led.setCurrentState(on);
+
+  if (enabled != on) {
+    enabled = on;
+    this->setBrightness(on ? this->getSavedBrightness() : 0);
+
+    if (on) {
+      this->printAllInfo(true);
+    } else {
+      tftManager.clear();
+    }
+  }
+
+  this->broadcastState();
+}
+
+void ClockManager::applyLightBrightness(uint8_t brightness) {
+  if (!enabled) {
+    this->applyLightState(true);
+  }
+
+  this->setBrightness(this->int8ToPwm(brightness));
+  this->saveCurrentBrightness();
+  led.setBrightness(brightness);
+  led.setCurrentBrightness(brightness);
+
+  this->broadcastState();
+}
+
+void ClockManager::applyLightColor(HALight::RGBColor color) {
+  if (!enabled) {
+    this->applyLightState(true);
+  }
+
+  this->setTimeColor(rgb24bitTo16bit(color.red, color.green, color.blue));
+  this->saveCurrentTimeColor();
+  led.setRGBColor(color);
+  led.setCurrentRGBColor(color);
+
+  this->printTime(true);
+  this->printSeconds(true);
+
+  this->broadcastState();
+}
+
+String ClockManager::getLightJson() {
+  const HALight::RGBColor& color = led.getCurrentRGBColor();
+  char hex[8];
+  snprintf(hex, sizeof(hex), "#%02x%02x%02x", color.red, color.green, color.blue);
+
+  JsonDocument doc;
+  doc["on"] = enabled;
+  doc["brightness"] = led.getCurrentBrightness();
+  doc["color"] = hex;
+
+  String json;
+  serializeJson(doc, json);
+  return json;
+}
+
+// Pushes the current state to every open web interface, so changes made from
+// Home Assistant (or another browser) show up without reloading.
+void ClockManager::broadcastState() {
+  if (!webServer.ws.count()) {
+    return;
+  }
+
+  webServer.ws.textAll("{\"type\":\"state\",\"light\":" + this->getLightJson() +
+    ",\"settings\":" + this->getSettingsJson() + "}");
+}
+
+String ClockManager::getSettingsJson() {
+  JsonDocument doc;
+  this->settings.toJson(doc.to<JsonObject>());
+
+  String json;
+  serializeJson(doc, json);
+  return json;
 }
 
 int ClockManager::pwmToInt8(int value) {

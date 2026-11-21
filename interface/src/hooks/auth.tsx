@@ -1,92 +1,56 @@
-import { createContext } from 'preact'
 import type { ComponentChildren } from 'preact'
-import { useCallback, useContext, useEffect, useState } from 'preact/hooks'
+import { createContext } from 'preact'
+import { useCallback, useContext, useEffect, useMemo, useState } from 'preact/hooks'
+import { api } from '@/lib/api'
+import type { User } from '@/lib/types'
 
-interface User {
-	username: string
-	noAuth?: boolean
+type AuthState =
+	{ status: 'loading' } | { status: 'anonymous' } | { status: 'authenticated'; user: User }
+
+interface AuthContextValue {
+	state: AuthState
+	signIn: (username: string, password: string) => Promise<void>
+	signOut: () => Promise<void>
+	/** Call when an API request returns 401/403, e.g. after the session cookie expired. */
+	expire: () => void
 }
 
-interface AuthState {
-	token?: string
-	user: User
-}
+const AuthContext = createContext<AuthContextValue | null>(null)
 
-interface SignInCredentials {
-	username: string
-	password: string
-}
-
-interface AuthContextData {
-	user: User | undefined
-	signIn(credentials: SignInCredentials): Promise<void>
-	signOut(): Promise<void>
-}
-
-const AuthContext = createContext<AuthContextData>({} as AuthContextData)
-
-export const AuthProvider = ({ children }: { children: ComponentChildren }) => {
-	const [data, setData] = useState<AuthState | undefined>(undefined)
+export function AuthProvider({ children }: { children: ComponentChildren }) {
+	const [state, setState] = useState<AuthState>({ status: 'loading' })
 
 	useEffect(() => {
-		fetch('/api/profile')
-			.then((res) => {
-				if (res.ok) {
-					return res.json()
-				}
-
-				throw new Error('Failed to fetch')
-			})
-			.then((data) => setData({ user: data }))
-			.catch(() => setData(undefined))
+		api<User>('/api/profile')
+			.then((user) => setState({ status: 'authenticated', user }))
+			.catch(() => setState({ status: 'anonymous' }))
 	}, [])
 
-	const signIn = useCallback(
-		async ({ username, password }: SignInCredentials) => {
-			const response = await fetch('/api/session', {
-				method: 'POST',
-				headers: {
-					'Content-Type': 'application/json'
-				},
-				body: JSON.stringify({
-					username,
-					password
-				})
-			})
-
-			if (!response.ok) {
-				throw new Error('Failed to sign in')
-			}
-
-			const data = await response.json()
-
-			const { token, user } = data
-
-			setData({ token, user })
-		},
-		[]
-	)
+	const signIn = useCallback(async (username: string, password: string) => {
+		const { user } = await api<{ user: User }>('/api/session', {
+			method: 'POST',
+			body: { username, password },
+		})
+		setState({ status: 'authenticated', user })
+	}, [])
 
 	const signOut = useCallback(async () => {
-		await fetch('/api/logout')
-
-		setData(undefined)
-		window.location.reload()
+		await api('/api/logout').catch(() => {})
+		setState({ status: 'anonymous' })
 	}, [])
 
-	return (
-		<AuthContext.Provider value={{ user: data?.user, signIn, signOut }}>
-			{children}
-		</AuthContext.Provider>
+	const expire = useCallback(() => setState({ status: 'anonymous' }), [])
+
+	const value = useMemo(
+		() => ({ state, signIn, signOut, expire }),
+		[state, signIn, signOut, expire],
 	)
+
+	return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 
-export function useAuth(): AuthContextData {
+export function useAuth() {
 	const context = useContext(AuthContext)
-
-	if (!context) {
-		throw new Error('useAuth must be used within an AuthProvider')
-	}
-
+	if (!context) throw new Error('useAuth must be used within AuthProvider')
 	return context
 }

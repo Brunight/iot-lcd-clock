@@ -1,0 +1,16 @@
+# Formatting and linting run on Bun's built-in tools:
+#   bun fmt --check src   bun fmt src
+#   bun lint src          bun lint --fix src
+#   bun check             (type check, same errors as tsc)
+
+[fmt]
+useTabs = true
+semi = false
+singleQuote = true
+printWidth = 100
+
+[lint]
+typeAware = true
+
+[lint.rules]
+"eqeqeq" = ["error", "smart"]

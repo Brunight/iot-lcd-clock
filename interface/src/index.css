@@ -1,17 +1,28 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss';
 
-@layer base {
-  body {
-    @apply font-mono
-  }
-  /* body {
-    height: 100vh;
-  }
-  #app {
-    display: flex;
-    flex-direction: column;
-    height: 100%;
-  } */
+/* Light by default, dark when the OS prefers it. Primary is the clock's green. */
+@plugin 'daisyui' {
+	themes:
+		light --default,
+		dark --prefersdark;
+}
+
+@plugin 'daisyui/theme' {
+	name: 'light';
+	--color-primary: oklch(55% 0.16 150);
+	--color-primary-content: oklch(98% 0.01 150);
+}
+
+@plugin 'daisyui/theme' {
+	name: 'dark';
+	--color-base-100: oklch(21% 0.012 160);
+	--color-base-200: oklch(18% 0.012 160);
+	--color-base-300: oklch(15% 0.012 160);
+	--color-primary: oklch(78% 0.2 150);
+	--color-primary-content: oklch(20% 0.05 150);
+}
+
+body {
+	min-height: 100dvh;
+	-webkit-tap-highlight-color: transparent;
 }

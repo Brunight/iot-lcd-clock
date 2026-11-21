@@ -3,6 +3,7 @@
 
 #include <ArduinoJson.h>
 #include <ArduinoHA.h>
+#include "ClockManager/DisplaySettings.h"
 
 class ClockManager {
   public:
@@ -26,12 +27,27 @@ class ClockManager {
     int getSavedBrightness();
 
     void setTimeColor(uint16_t color);
+    // Pre-renders the blinking colon in timeColor and shadedTimeColor (see printSeconds).
+    void renderColonSprites();
     void saveCurrentTimeColor();
     uint16_t getSavedTimeColor();
 
-    void setShouldBlinkColon(bool value);
-    void saveShouldBlinkColon();
-    bool getSavedShouldBlinkColon();
+    // Display settings, saved as JSON in clock/settings.json.
+    void loadSettings();
+    void saveSettings();
+
+    // JSON object with every user-editable setting, as served by /api/clock/settings.
+    String getSettingsJson();
+
+    // Light (backlight on/off, brightness, time colour), shared by Home Assistant and the web interface.
+    void applyLightState(bool on);
+    void applyLightBrightness(uint8_t brightness);
+    void applyLightColor(HALight::RGBColor color);
+    // {"on": bool, "brightness": 0-255, "color": "#rrggbb"}, as served by /api/clock/light.
+    String getLightJson();
+
+    // Sends {"type":"state","light":{...},"settings":{...}} to every WebSocket client.
+    void broadcastState();
 
   private:
     JsonDocument queueDocument;
@@ -43,7 +59,7 @@ class ClockManager {
     int int8ToPwm(int value);
 
     int brightness;
-    bool shouldBlinkColon;
+    DisplaySettings settings;
     uint16_t timeColor;
     uint16_t shadedTimeColor;
 };

@@ -1,65 +1,64 @@
-import { ToastContainer } from '@/components/Toast/ToastContainer'
-import { createContext } from 'preact'
+import clsx from 'clsx'
+import { CircleAlert, CircleCheck, Info } from 'lucide-preact'
 import type { ComponentChildren } from 'preact'
-import { useCallback, useContext, useState } from 'preact/hooks'
-import { v4 as uuidv4 } from 'uuid'
+import { createContext } from 'preact'
+import { useCallback, useContext, useMemo, useState } from 'preact/hooks'
 
-export interface ToastMessage {
-	id: string
-	type?: 'success' | 'error' | 'info'
-	title?: string
-	description?: string
+type ToastType = 'success' | 'error' | 'info'
+
+interface Toast {
+	id: number
+	type: ToastType
+	message: string
 }
 
-interface ToastContextData {
-	addToast(message: Omit<ToastMessage, 'id'>): void
-	removeToast(id: string): void
+interface ToastContextValue {
+	toast: (message: string, type?: ToastType) => void
 }
 
-const ToastContext = createContext<ToastContextData>({} as ToastContextData)
+const ToastContext = createContext<ToastContextValue | null>(null)
 
-const ToastProvider = ({ children }: { children: ComponentChildren }) => {
-	const [messages, setMessages] = useState<ToastMessage[]>([])
+const DURATION_MS = 3500
 
-	const addToast = useCallback(
-		({ type, title, description }: Omit<ToastMessage, 'id'>) => {
-			const id = uuidv4()
+const STYLES: Record<ToastType, { alert: string; Icon: typeof Info }> = {
+	success: { alert: 'alert-success', Icon: CircleCheck },
+	error: { alert: 'alert-error', Icon: CircleAlert },
+	info: { alert: 'alert-info', Icon: Info },
+}
 
-			if (!title && !description) {
-				return
-			}
+let nextId = 0
 
-			const toast = {
-				id,
-				type,
-				title,
-				description
-			}
-			setMessages((oldMessages) => [...oldMessages, toast])
-		},
-		[]
-	)
+export function ToastProvider({ children }: { children: ComponentChildren }) {
+	const [toasts, setToasts] = useState<Toast[]>([])
 
-	const removeToast = useCallback((id: string) => {
-		setMessages((state) => state.filter((message) => message.id !== id))
+	const toast = useCallback((message: string, type: ToastType = 'info') => {
+		const id = nextId++
+		setToasts((current) => [...current, { id, type, message }])
+		setTimeout(() => setToasts((current) => current.filter((t) => t.id !== id)), DURATION_MS)
 	}, [])
 
+	const value = useMemo(() => ({ toast }), [toast])
+
 	return (
-		<ToastContext.Provider value={{ addToast, removeToast }}>
+		<ToastContext.Provider value={value}>
 			{children}
-			<ToastContainer messages={messages} />
+			<div class="toast toast-top toast-center z-50 w-full max-w-md px-4" aria-live="polite">
+				{toasts.map(({ id, type, message }) => {
+					const { alert, Icon } = STYLES[type]
+					return (
+						<div key={id} role="status" class={clsx('alert alert-soft shadow-lg', alert)}>
+							<Icon class="size-5 shrink-0" aria-hidden />
+							<span>{message}</span>
+						</div>
+					)
+				})}
+			</div>
 		</ToastContext.Provider>
 	)
 }
 
-function useToast() {
-	const context = useContext<ToastContextData>(ToastContext)
-
-	if (!context) {
-		throw new Error('useToast must be used within a ToastProvider')
-	}
-
+export function useToast() {
+	const context = useContext(ToastContext)
+	if (!context) throw new Error('useToast must be used within ToastProvider')
 	return context
 }
-
-export { ToastProvider, useToast }

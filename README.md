@@ -18,6 +18,11 @@ To use this project in ESP32 boards, just open the `platformio.ini` file, commen
 
 ### Development
 
+The web interface lives in `interface/` (Preact, Vite, Tailwind v4 and daisyUI v5) and needs [Bun](https://bun.com) 1.4 or newer. The firmware build runs `bun install` and `bun run build` for you through `scripts/build_interface.py`.
+
 - Create a `interface/.env` file following the `interface/.env.example`
-- Run `yarn dev` inside the `interface/` folder
-- API requests in localhost will be proxied to the ESP during development.
+- Run `bun install` and then `bun dev` inside the `interface/` folder
+- API and WebSocket requests in localhost will be proxied to the ESP during development.
+- Check your changes with `bun check` (types), `bun lint src` and `bun fmt --check src` (or `bun fmt src` to fix).
+
+The build gzips everything into `interface/dist/_esp32/static_files.h` (see `interface/plugins/esp-static-files.ts`), which the firmware serves from flash. Home Assistant's "Visit" link on the device page opens `/settings`.

@@ -15,11 +15,6 @@ TftManager::TftManager() {
   this->brightness = PWM_RANGE;
 }
 
-#define FONT_1 "assets/fonts/FiraCode_Medium12"
-#define FONT_2 "assets/fonts/FiraCode_Medium18"
-#define FONT_3 "assets/fonts/FiraCode_Medium36"
-#define FONT_4 "assets/fonts/FiraCode_Medium54"
-
 void TftManager::setup() {
   #ifdef ESP32
   const int PWM_CHANNEL = 0;       // PWM channel (0-15 available)
@@ -47,9 +42,7 @@ void TftManager::setFontSize(int fontSize) {
   if (fontSize == activeFontSize) {
     return;
   }
-  if (fontSize != 0) {
-    _tft.unloadFont();
-  }
+  _tft.unloadFont();
 
   switch (fontSize) {
     case 1:
@@ -68,6 +61,8 @@ void TftManager::setFontSize(int fontSize) {
       _tft.loadFont(FONT_1, LittleFS);
       break;
   }
+
+  activeFontSize = fontSize;
 }
 
 void TftManager::unloadFont() {

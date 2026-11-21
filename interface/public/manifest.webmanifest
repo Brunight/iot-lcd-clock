@@ -1,14 +1,10 @@
 {
-	"name": "ESP8266 Preact",
-	"short_name": "ESP8266 Preact",
-	"background_color": "#1d232a",
-	"icons": [
-		{
-			"src": "/icon.svg",
-			"sizes": "256x256",
-			"type": "image/svg+xml"
-		}
-	],
+	"name": "Relógio",
+	"short_name": "Relógio",
+	"lang": "pt-BR",
+	"background_color": "#111814",
+	"theme_color": "#111814",
+	"icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }],
 	"start_url": "/",
 	"display": "standalone",
 	"orientation": "portrait"

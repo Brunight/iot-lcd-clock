@@ -185,6 +185,15 @@ void setup() {
   webServer.on("/api/led/toggle", HTTP_GET, REQUIRE_AUTH, handleToggleLedState);
   webServer.on("/api/led", HTTP_GET, handleGetLedState);
   webServer.on("/api/restart", HTTP_POST, REQUIRE_AUTH, handleRestart);
+  // Public, so the interface can show which clock it is talking to before login.
+  webServer.on("/api/info", HTTP_GET, [](AsyncWebServerRequest* request) {
+    JsonDocument doc;
+    doc["name"] = HASS_DEVICE_NAME;
+    doc["version"] = FIRMWARE_VERSION;
+    String json;
+    serializeJson(doc, json);
+    request->send(200, "application/json", json);
+  });
 
   hassManager.begin();
 

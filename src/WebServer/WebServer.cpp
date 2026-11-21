@@ -283,6 +283,8 @@ String WebServer::getContentType(String filename) {
     return "image/png";
   else if (filename.endsWith(".svg"))
     return "image/svg+xml";
+  else if (filename.endsWith(".bmp"))
+    return "image/bmp";
 
   return "text/plain";
 }

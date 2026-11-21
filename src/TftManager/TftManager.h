@@ -18,6 +18,12 @@
 #endif
 
 
+// Smooth fonts in LittleFS (data/assets/fonts), selected with setFontSize(1-4).
+#define FONT_1 "assets/fonts/FiraCode_Medium12"
+#define FONT_2 "assets/fonts/FiraCode_Medium18"
+#define FONT_3 "assets/fonts/FiraCode_Medium36"
+#define FONT_4 "assets/fonts/FiraCode_Medium54"
+
 class TftManager { 
 public:
   TftManager();
@@ -26,6 +32,8 @@ public:
   void loop();
   TFT_eSPI _tft;
 
+  // Loads the font unless it is already the active one. Loading reads the font's glyph
+  // table from LittleFS, which is slow, so callers should avoid switching fonts often.
   void setFontSize(int fontSize);
   void unloadFont();
   void clear();
