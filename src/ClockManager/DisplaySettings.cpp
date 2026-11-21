@@ -1,8 +1,9 @@
 #include "ClockManager/DisplaySettings.h"
 #include "utils/rgb/hexColor.h"
 
-static const int MIN_TEMPERATURE = -50;
-static const int MAX_TEMPERATURE = 60;
+// Wide enough for thresholds in °F as well as °C.
+static const int MIN_TEMPERATURE = -60;
+static const int MAX_TEMPERATURE = 140;
 
 uint16_t DisplaySettings::temperatureColor(int temperature) const {
   if (!useThresholds) {
@@ -85,8 +86,8 @@ const char* DisplaySettings::merge(JsonObjectConst json) {
     JsonObjectConst temperature = temperatureValue.as<JsonObjectConst>();
 
     if (!readBool(temperature, "useThresholds", next.useThresholds)) return "useThresholds must be a boolean";
-    if (!readTemperature(temperature, "hotAbove", next.hotAbove)) return "hotAbove must be an integer from -50 to 60";
-    if (!readTemperature(temperature, "coldBelow", next.coldBelow)) return "coldBelow must be an integer from -50 to 60";
+    if (!readTemperature(temperature, "hotAbove", next.hotAbove)) return "hotAbove must be an integer from -60 to 140";
+    if (!readTemperature(temperature, "coldBelow", next.coldBelow)) return "coldBelow must be an integer from -60 to 140";
     if (!readColor(temperature, "hotColor", next.hotColor)) return "hotColor must be #rrggbb";
     if (!readColor(temperature, "normalColor", next.normalColor)) return "normalColor must be #rrggbb";
     if (!readColor(temperature, "coldColor", next.coldColor)) return "coldColor must be #rrggbb";

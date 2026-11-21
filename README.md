@@ -12,6 +12,55 @@ This project is a simple template to start a new project with Preact, tailwind a
 4. Build and upload the code with `pio run -t upload` or use the PlatformIO IDE.
 5. Open the serial monitor to see the IP address of the ESP8266 and access it on your browser.
 
+### Home Assistant
+
+Each clock joins Home Assistant through MQTT discovery as a device with one light (on/off, brightness and time colour). The device page's "Visit" link opens the clock's web interface, where the other display settings live.
+
+The weather comes from Home Assistant: an automation publishes it as one retained JSON message on the topic set by `SECRET_MQTT_TOPIC_WEATHER` in `secrets.ini` (`weather/state` by default):
+
+```json
+{ "temperature": 24.97, "unit": "°C", "code": 800, "night": false }
+```
+
+- `temperature` is shown rounded, in the sensor's unit (°C or °F); the hot/cold thresholds use the same unit.
+- `code` is an [OpenWeatherMap condition code](https://openweathermap.org/weather-conditions), which picks the weather icon. `night` picks its night variant.
+- `temperature` and `code` are `null` while Home Assistant has no value, and the clock hides that part instead of showing stale data.
+
+To set it up, create an automation in Home Assistant, switch the editor to **Edit in YAML** and paste the following. It uses the [OpenWeatherMap](https://www.home-assistant.io/integrations/openweathermap/) sensors; replace the entity IDs if yours differ.
+
+```yaml
+alias: MQTT Weather State
+description: Publishes the weather the LCD clocks show as one retained JSON message.
+triggers:
+  - trigger: state
+    entity_id:
+      - sensor.openweathermap_temperature
+      - sensor.openweathermap_weather_code
+    to: null # state changes only (including to unavailable), not attribute updates
+  - trigger: state
+    entity_id: sun.sun
+    to: null # day/night switch for the weather icon
+conditions: []
+actions:
+  - action: mqtt.publish
+    data:
+      topic: weather/state
+      retain: true # a clock gets the current weather as soon as it connects
+      qos: 0
+      evaluate_payload: false
+      payload: >-
+        {{ {
+          'temperature': states('sensor.openweathermap_temperature') | float(none),
+          'unit': state_attr('sensor.openweathermap_temperature', 'unit_of_measurement'),
+          'code': states('sensor.openweathermap_weather_code') | int(none),
+          'night': is_state('sun.sun', 'below_horizon')
+        } | to_json }}
+mode: queued
+max: 3
+```
+
+After saving it, use **Run actions** once so the topic has a message before the next weather change.
+
 ### ESP32
 
 To use this project in ESP32 boards, just open the `platformio.ini` file, comment the line with `default_envs = esp12e` and uncomment the line with `default_envs = node32s`. Platformio should handle everything else by itself.

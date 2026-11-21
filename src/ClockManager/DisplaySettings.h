@@ -32,7 +32,8 @@ struct DisplaySettings {
 
   // Off: the temperature always uses normalColor.
   bool useThresholds = true;
-  // Hot when temperature > hotAbove, cold when temperature < coldBelow (°C).
+  // Hot when temperature > hotAbove, cold when temperature < coldBelow, in the unit Home
+  // Assistant sends the temperature in (°C or °F).
   int hotAbove = 28;
   int coldBelow = 20;
   uint16_t hotColor = 0x9883;

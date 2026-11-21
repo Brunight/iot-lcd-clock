@@ -38,6 +38,10 @@ class ClockManager {
 
     // JSON object with every user-editable setting, as served by /api/clock/settings.
     String getSettingsJson();
+    String getSettingsJson(const DisplaySettings& settings);
+
+    // Parses the weather JSON from Home Assistant (see SECRET_MQTT_TOPIC_WEATHER).
+    void handleWeatherMessage(const uint8_t* payload, uint16_t length);
 
     // Light (backlight on/off, brightness, time colour), shared by Home Assistant and the web interface.
     void applyLightState(bool on);

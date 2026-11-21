@@ -54,7 +54,10 @@ int16_t colonSpriteDx = 0;
 int16_t colonSpriteDy = 0;
 
 int temperature = 0;
-bool hasTemperature = false; // false until the first reading arrives over MQTT
+bool hasTemperature = false; // false until a reading arrives over MQTT, or when HA has none
+// Unit of the temperature from Home Assistant (the sensor's unit_of_measurement). The clock
+// shows the temperature as received, and the hot/cold thresholds are in this unit.
+char temperatureUnit[8] = "°C";
 int weatherCode = -1;
 char dayOrNight = ' ';
 
@@ -67,6 +70,36 @@ HALight led(ledName.c_str(), HALight::BrightnessFeature | HALight::RGBFeature);
 const char* const removedHassEntities[][2] = {
   {"switch", "_blink_colon"},
 };
+
+// SECRET_MQTT_TOPIC_WEATHER, published retained by a Home Assistant automation:
+// {"temperature": 24.97, "unit": "°C", "code": 800, "night": false}
+// temperature and code are null while Home Assistant has no value; that part is then hidden
+// rather than left showing stale data. Runs in loop(), inside mqtt.loop().
+void ClockManager::handleWeatherMessage(const uint8_t* payload, uint16_t length) {
+  JsonDocument doc;
+  if (deserializeJson(doc, payload, length) || !doc.is<JsonObject>()) {
+    return;
+  }
+
+  JsonVariantConst value = doc["temperature"];
+  float reading = value.as<float>();
+  hasTemperature = value.is<float>() && reading >= -99 && reading <= 199;
+  if (hasTemperature) {
+    temperature = lroundf(reading);
+  }
+
+  JsonVariantConst code = doc["code"];
+  weatherCode = code.is<int>() ? code.as<int>() : -1;
+  dayOrNight = (doc["night"] | false) ? 'n' : 'd';
+
+  const char* unit = doc["unit"] | "°C";
+  if (strcmp(unit, temperatureUnit) != 0) {
+    strlcpy(temperatureUnit, unit, sizeof(temperatureUnit));
+    // The web interface labels the thresholds with this unit.
+    this->broadcastState();
+  }
+  // printWeather() notices the change and redraws.
+}
 
 // RGB565 -> RGB888, replicating the high bits so 0xFFFF maps to pure white.
 static HALight::RGBColor rgb565ToRGBColor(uint16_t color) {
@@ -146,11 +179,7 @@ void ClockManager::begin() {
 
     this->addToQueue("setSettings", doc.as<JsonObject>());
 
-    JsonDocument responseDoc;
-    next.toJson(responseDoc.to<JsonObject>());
-    String response;
-    serializeJson(responseDoc, response);
-    request->send(200, "application/json", response);
+    request->send(200, "application/json", this->getSettingsJson(next));
   });
 
   webServer.on("/api/clock/light", HTTP_GET, REQUIRE_AUTH, [this](AsyncWebServerRequest* request) {
@@ -222,46 +251,17 @@ void ClockManager::begin() {
       hassManager.mqtt.publish(topic.c_str(), "", true);
     }
 
-    #if defined(SECRET_MQTT_TOPIC_WEATHER_TEMPERATURE) && defined(SECRET_MQTT_TOPIC_WEATHER_CODE)
-    hassManager.mqtt.subscribe(SECRET_MQTT_TOPIC_WEATHER_TEMPERATURE);
-    hassManager.mqtt.subscribe(SECRET_MQTT_TOPIC_WEATHER_CODE);
+    #ifdef SECRET_MQTT_TOPIC_WEATHER
+    hassManager.mqtt.subscribe(SECRET_MQTT_TOPIC_WEATHER);
     #endif
   });
 
-  #ifdef SECRET_MQTT_TOPIC_WEATHER_TEMPERATURE
-  #ifdef SECRET_MQTT_TOPIC_WEATHER_CODE
-  hassManager.mqtt.onMessage([](const char* topic, const uint8_t* payloadBuffer, uint16_t length) {
-    String topicStr = String(topic);
-    if (topicStr.equals(SECRET_MQTT_TOPIC_WEATHER_TEMPERATURE)) {
-      // Accepts negative and decimal readings ("-3", "23.6"), rounded to whole degrees.
-      char payload[16];
-      size_t size = min((size_t)length, sizeof(payload) - 1);
-      memcpy(payload, payloadBuffer, size);
-      payload[size] = '\0';
-
-      char* end;
-      float value = strtof(payload, &end);
-      if (end == payload || value < -99 || value > 199) {
-        return;
-      }
-      temperature = lroundf(value);
-      hasTemperature = true;
-      return;
-    }
-
-    if (topicStr.equals(SECRET_MQTT_TOPIC_WEATHER_CODE)) {
-      char payload[length + 1];
-      memcpy(payload, payloadBuffer, length);
-      payload[length] = '\0';
-      String payloadStr = String(payload); // Ex: 800n
-      
-      // Separate the number and character
-      String numStr = payloadStr.substring(0, payloadStr.length() - 1);  // Extract the number part (everything except the last character)
-      dayOrNight = payloadStr.charAt(payloadStr.length() - 1);  // Get the last character (night/day indicator)
-      weatherCode = numStr.toInt();
+  #ifdef SECRET_MQTT_TOPIC_WEATHER
+  hassManager.mqtt.onMessage([this](const char* topic, const uint8_t* payload, uint16_t length) {
+    if (strcmp(topic, SECRET_MQTT_TOPIC_WEATHER) == 0) {
+      this->handleWeatherMessage(payload, length);
     }
   });
-  #endif
   #endif
 
   timeClient.begin();
@@ -816,8 +816,14 @@ void ClockManager::broadcastState() {
 }
 
 String ClockManager::getSettingsJson() {
+  return this->getSettingsJson(this->settings);
+}
+
+String ClockManager::getSettingsJson(const DisplaySettings& settings) {
   JsonDocument doc;
-  this->settings.toJson(doc.to<JsonObject>());
+  settings.toJson(doc.to<JsonObject>());
+  // Read-only: the unit Home Assistant sends the temperature in, which the thresholds use.
+  doc["temperature"]["unit"] = temperatureUnit;
 
   String json;
   serializeJson(doc, json);

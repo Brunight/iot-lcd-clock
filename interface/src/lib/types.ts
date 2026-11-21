@@ -15,6 +15,11 @@ export interface LightState {
 
 /** Temperature colours. See src/ClockManager/DisplaySettings.h in the firmware. */
 export interface TemperatureSettings {
+	/**
+	 * Read-only: the unit Home Assistant sends the temperature in (°C or °F). The clock shows
+	 * the temperature as received, and the thresholds are in this unit.
+	 */
+	readonly unit: string
 	/** Off: the temperature always uses normalColor. */
 	useThresholds: boolean
 	/** Hot when temperature > hotAbove (°C). */

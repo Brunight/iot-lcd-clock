@@ -14,8 +14,9 @@ import { mergeSettings, mockWeather } from '@/lib/settings'
 import type { SettingsPatch } from '@/lib/types'
 
 // Same range the firmware accepts (DisplaySettings.cpp).
-const MIN_TEMPERATURE = -50
-const MAX_TEMPERATURE = 60
+// Wide enough for thresholds in °F as well as °C.
+const MIN_TEMPERATURE = -60
+const MAX_TEMPERATURE = 140
 
 const PREVIEW_STATES: { state: TemperatureState; label: string }[] = [
 	{ state: 'cold', label: 'Frio' },
@@ -173,6 +174,7 @@ export function SettingsPage() {
 						<>
 							<ThresholdField
 								label="Quente acima de"
+								unit={temperature.unit}
 								value={temperature.hotAbove}
 								onChange={(hotAbove) => {
 									if (hotAbove < temperature.coldBelow) {
@@ -188,6 +190,7 @@ export function SettingsPage() {
 							{temperatureColorField('normalColor', 'Normal', 'normal')}
 							<ThresholdField
 								label="Frio abaixo de"
+								unit={temperature.unit}
 								value={temperature.coldBelow}
 								onChange={(coldBelow) => {
 									if (coldBelow > temperature.hotAbove) {
@@ -296,13 +299,15 @@ function Row({ label, value }: { label: string; value: string }) {
 
 interface ThresholdFieldProps {
 	label: string
+	/** The unit Home Assistant sends the temperature in. */
+	unit: string
 	value: number
 	/** Returns false to reject the value, which puts the field back to `value`. */
 	onChange: (value: number) => boolean
 }
 
 /** A whole-degree temperature input, sent when the field loses focus or Enter is pressed. */
-function ThresholdField({ label, value, onChange }: ThresholdFieldProps) {
+function ThresholdField({ label, unit, value, onChange }: ThresholdFieldProps) {
 	const [text, setText] = useState(String(value))
 	useEffect(() => setText(String(value)), [value])
 
@@ -336,7 +341,7 @@ function ThresholdField({ label, value, onChange }: ThresholdFieldProps) {
 					onBlur={commit}
 					onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
 				/>
-				<span class="text-base-content/60">°C</span>
+				<span class="text-base-content/60">{unit}</span>
 			</span>
 		</label>
 	)
