@@ -12,6 +12,8 @@ void::OTAManager::begin() {
   ArduinoOTA.setPort(8266);
 
   ArduinoOTA.onStart([]() {
+    // Changes wait a few seconds before they are written; the update ends with a reboot.
+    settingsStore.flush();
     tftManager.unloadFont();
     tftManager.clear();
     tftManager.setBrightness(0);

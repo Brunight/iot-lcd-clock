@@ -112,10 +112,10 @@ void connectToWifi(const char *ssid, const char *password) {
 }
 
 void setupLed() {
-  String ledState = dataFilesManager.load("led");
+  String ledState = settingsStore.load("led");
 
   if (ledState == "") {
-    dataFilesManager.save("led", "0");
+    settingsStore.save("led", "0");
     ledState = "0";
   }
 
@@ -129,10 +129,10 @@ void handleToggleLedState(AsyncWebServerRequest* request, User* user) {
   Serial.println("GET /api/led/toggle");
   Serial.println("Request from user: " + user->username);
 
-  String ledState = dataFilesManager.load("led");
+  String ledState = settingsStore.load("led");
   bool newLedState = !ledState.toInt();
 
-  dataFilesManager.save("led", String(newLedState));
+  settingsStore.save("led", String(newLedState));
   
   digitalWrite(LED_PIN, newLedState ? LED_ON : LED_OFF);
 
@@ -140,7 +140,7 @@ void handleToggleLedState(AsyncWebServerRequest* request, User* user) {
 }
 
 void handleGetLedState(AsyncWebServerRequest* request) {
-  String ledState = dataFilesManager.load("led");
+  String ledState = settingsStore.load("led");
 
   request->send(200, "application/json", "{\"state\": " + ledState + "}");
 }
@@ -148,6 +148,7 @@ void handleGetLedState(AsyncWebServerRequest* request) {
 void handleRestart(AsyncWebServerRequest* request) {
   Serial.println("GET /api/restart");
   request->send(201);
+  settingsStore.flush();
   delay(500);
   WiFi.disconnect(true);
   delay(500);
@@ -165,7 +166,7 @@ void setup() {
     delay(50);
   }
 
-  dataFilesManager.begin();
+  settingsStore.begin();
   
   tftManager.setup();
 
@@ -207,4 +208,5 @@ void loop() {
   clockManager.loop();
   hassManager.loop();
   webServer.loop();
+  settingsStore.loop();
 }

@@ -216,7 +216,7 @@ void ClockManager::begin() {
     request->send(202);
   });
 
-  dataFilesManager.begin();
+  settingsStore.begin();
 
   this->setBrightness(this->getSavedBrightness());
   this->setTimeColor(this->getSavedTimeColor());
@@ -654,11 +654,11 @@ void ClockManager::setBrightness(int value) {
 }
 
 void ClockManager::saveCurrentBrightness() {
-  dataFilesManager.save("clock/brightness", String(this->brightness));
+  settingsStore.save("clock/brightness", String(this->brightness));
 }
 
 int ClockManager::getSavedBrightness() {
-  String brightnessStr = dataFilesManager.load("clock/brightness");
+  String brightnessStr = settingsStore.load("clock/brightness");
 
   if (brightnessStr.length()) {
     return brightnessStr.toInt();
@@ -716,11 +716,11 @@ void ClockManager::renderColonSprites() {
 void ClockManager::saveCurrentTimeColor() {
   char hexStr[10];
   snprintf(hexStr, sizeof(hexStr), "%d", this->timeColor);
-  dataFilesManager.save("clock/timeColor", String(hexStr));
+  settingsStore.save("clock/timeColor", String(hexStr));
 }
 
 uint16_t ClockManager::getSavedTimeColor() {
-  String timeColorStr = dataFilesManager.load("clock/timeColor");
+  String timeColorStr = settingsStore.load("clock/timeColor");
   if (timeColorStr.length()) {
     return timeColorStr.toInt();
   }
@@ -728,7 +728,7 @@ uint16_t ClockManager::getSavedTimeColor() {
 }
 
 void ClockManager::loadSettings() {
-  String json = dataFilesManager.load("clock/settings.json");
+  String json = settingsStore.load("clock/settings.json");
   if (json.length()) {
     JsonDocument doc;
     if (!deserializeJson(doc, json)) {
@@ -738,15 +738,15 @@ void ClockManager::loadSettings() {
   }
 
   // Before settings.json, blink colon was the only setting, saved in its own file.
-  String blinkColon = dataFilesManager.load("clock/shouldBlinkColon");
+  String blinkColon = settingsStore.load("clock/shouldBlinkColon");
   if (blinkColon.length()) {
     this->settings.blinkColon = blinkColon.toInt();
   }
 }
 
 void ClockManager::saveSettings() {
-  dataFilesManager.save("clock/settings.json", this->getSettingsJson());
-  dataFilesManager.remove("clock/shouldBlinkColon");
+  settingsStore.save("clock/settings.json", this->getSettingsJson());
+  settingsStore.remove("clock/shouldBlinkColon");
 }
 
 // The HALight object is the single source of truth for the light's state, for both

@@ -3,5 +3,5 @@
 WebServer webServer;
 TftManager tftManager;
 ClockManager clockManager;
-DataFilesManager dataFilesManager("/json-data-files");
+SettingsStore settingsStore;
 HassManager hassManager;
