@@ -523,8 +523,18 @@ int parseWeatherCodeToIconId() {
     case 622:
       return 13;
 
-    // Group 7xx: Atmosphere
-    // TO DO
+    // Group 7xx: Atmosphere (mist, smoke, haze, dust, fog, sand, ash, squalls, tornado)
+    case 701:
+    case 711:
+    case 721:
+    case 731:
+    case 741:
+    case 751:
+    case 761:
+    case 762:
+    case 771:
+    case 781:
+      return 50;
 
     default:
       return 0;
@@ -547,6 +557,8 @@ const char* parseIconIdToFilename(int iconId) {
       return "11d";
     case 13:
       return "13d";
+    case 50:
+      return "50d";
 
     default:
       return "";
